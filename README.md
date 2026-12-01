@@ -72,6 +72,9 @@ ComfyUI для медиа.
 
 # 5. Шлюз Corax (:8787) — ключ расшифровывается в память процесса
 .\scripts\dev.ps1
+
+# 6. Агент-исследователь (только чтение: fs_read / fs_list / fs_grep)
+cargo run -p corax-cli -- agent "Найди, где создаётся axum Router"
 ```
 
 ### Что уже работает

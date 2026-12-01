@@ -2,7 +2,7 @@ const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
 
-const svgPath = path.join(__dirname, '../../ui/public/logo.svg');
+const svgPath = path.join(__dirname, '../../ui/public/logo-mark.svg');
 const svg = fs.readFileSync(svgPath, 'utf8');
 
 const targets = [

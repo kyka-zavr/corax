@@ -257,7 +257,7 @@ export default function App() {
     <div className="app">
       <aside className="rail">
         <div className="brand">
-          <img className="brand-logo" src="/logo.svg" alt="" />
+          <img className="brand-logo" src="/logo-mark.svg" alt="" />
           <div className="brand-text">
             <div className="mark">CORAX</div>
             <div className="name">Lenore</div>

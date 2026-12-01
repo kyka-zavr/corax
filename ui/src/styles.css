@@ -95,7 +95,6 @@ body::after {
   height: 55px;
   flex: none;
   display: block;
-  border: 1px solid var(--line);
 }
 
 .brand-text {

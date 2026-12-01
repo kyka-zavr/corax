@@ -16,6 +16,8 @@ const SUGGESTIONS = [
   'Напиши план на день',
 ];
 
+const STORAGE_KEY = 'corax.session.v1';
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState('corax/chat');
@@ -28,6 +30,36 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { messages?: Msg[]; profile?: string };
+      if (Array.isArray(saved.messages)) {
+        setMessages(saved.messages.map((message) => ({ ...message, streaming: false })));
+      }
+      if (typeof saved.profile === 'string' && saved.profile) {
+        setProfile(saved.profile);
+      }
+    } catch {
+      // corrupted storage is not fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ messages: messages.slice(-200), profile }),
+        );
+      } catch {
+        // storage may be unavailable
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [messages, profile]);
 
   useEffect(() => {
     let alive = true;
@@ -142,6 +174,11 @@ export default function App() {
     setMessages([]);
     setElapsed(null);
     setInput('');
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     taRef.current?.focus();
   }
 

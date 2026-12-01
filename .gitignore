@@ -16,6 +16,10 @@ runtime/llama-swap/config.yaml
 # Генерённые скриншоты
 tools/shots/out/
 
+# Tauri
+ui/src-tauri/gen/
+ui/src-tauri/target/
+
 # Вендорные скиллы — ставятся через scripts/install-skills.ps1
 skills/_sources/
 

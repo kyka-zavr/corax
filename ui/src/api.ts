@@ -1,3 +1,5 @@
+const BASE = (import.meta.env.VITE_CORAX_BASE as string | undefined) ?? 'http://127.0.0.1:8787';
+
 export type Profile = {
   id: string;
   description?: string;
@@ -18,7 +20,7 @@ type Handlers = {
 };
 
 export async function getModels(): Promise<Profile[]> {
-  const response = await fetch('/v1/models');
+  const response = await fetch(`${BASE}/v1/models`);
   if (!response.ok) throw new Error(`models: ${response.status}`);
   const data = await response.json();
   return (data.data ?? []) as Profile[];
@@ -26,7 +28,7 @@ export async function getModels(): Promise<Profile[]> {
 
 export async function checkHealth(): Promise<boolean> {
   try {
-    const response = await fetch('/health');
+    const response = await fetch(`${BASE}/health`);
     return response.ok;
   } catch {
     return false;
@@ -37,7 +39,7 @@ export async function streamChat(
   params: { model: string; messages: ChatMessage[]; signal: AbortSignal },
   handlers: Handlers,
 ): Promise<void> {
-  const response = await fetch('/v1/chat/completions', {
+  const response = await fetch(`${BASE}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

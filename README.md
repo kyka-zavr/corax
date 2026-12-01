@@ -51,6 +51,7 @@ ComfyUI для медиа.
 | [docs/13-proactivity.md](docs/13-proactivity.md) | самостоятельные сообщения: триггеры, лимиты, контекст |
 | [docs/14-nest.md](docs/14-nest.md) | гнездо: коллекция находок, контекст, увядание |
 | [docs/15-personas.md](docs/15-personas.md) | карточки персонажей, режимы, импорт, безопасность |
+| [docs/16-agent-loop.md](docs/16-agent-loop.md) | агентный цикл, инструменты, approvals, схема БД |
 | [persona/lenore.md](persona/lenore.md) | характер, речь, внешность, границы персонажа |
 
 ## Быстрый старт

@@ -1,0 +1,10 @@
+{
+  "id": "personal",
+  "label": "Личное",
+  "persona": "lenore",
+  "overlay": {},
+  "model_profile": "corax/chat",
+  "channels": ["chat", "tray", "voice"],
+  "tools": {},
+  "auto": { "apps": [] }
+}

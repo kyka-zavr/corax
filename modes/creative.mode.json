@@ -1,0 +1,13 @@
+{
+  "id": "creative",
+  "label": "Творчество",
+  "persona": "lenore",
+  "overlay": {
+    "speech": { "warmth": 0.6, "humor": 0.45, "verbosity": 0.45 },
+    "behavior": { "initiative": "curious" }
+  },
+  "model_profile": "corax/chat",
+  "channels": ["chat", "voice"],
+  "tools": {},
+  "auto": { "apps": [] }
+}

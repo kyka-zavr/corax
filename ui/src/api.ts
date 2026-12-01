@@ -7,6 +7,32 @@ export type Profile = {
   owned_by?: string;
 };
 
+export type PersonaCard = {
+  id: string;
+  name: string;
+  description?: string;
+  tags?: string[];
+  modes?: string[];
+};
+
+export type PersonaMode = {
+  id: string;
+  label: string;
+  persona?: string;
+  model_profile?: string;
+};
+
+export type PersonasResponse = {
+  cards: PersonaCard[];
+  modes: PersonaMode[];
+};
+
+export async function getPersonas(): Promise<PersonasResponse> {
+  const response = await fetch(`${BASE}/admin/personas`);
+  if (!response.ok) throw new Error(`personas: ${response.status}`);
+  return (await response.json()) as PersonasResponse;
+}
+
 export type ChatMessage = {
   role: 'user' | 'assistant' | 'system';
   content: string;

@@ -1,6 +1,7 @@
 //! Corax core: config, providers, profiles, HTTP gateway.
 
 pub mod config;
+pub mod personas;
 pub mod profiles;
 pub mod providers;
 pub mod secrets;

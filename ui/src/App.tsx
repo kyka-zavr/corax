@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { checkHealth, getModels, streamChat, type Profile } from './api';
+import {
+  checkHealth,
+  getModels,
+  getPersonas,
+  streamChat,
+  type PersonaCard,
+  type Profile,
+} from './api';
 
 type Msg = {
   id: string;
@@ -18,8 +25,14 @@ const SUGGESTIONS = [
 
 const STORAGE_KEY = 'corax.session.v1';
 
+const FALLBACK_PERSONAS: PersonaCard[] = [
+  { id: 'lenore', name: 'Lenore' },
+  { id: 'operator', name: 'Operator' },
+];
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [personas, setPersonas] = useState<PersonaCard[]>([]);
   const [profile, setProfile] = useState('corax/chat');
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
@@ -63,11 +76,16 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getModels(), checkHealth()])
-      .then(([list, ok]) => {
+    Promise.all([
+      getModels(),
+      checkHealth(),
+      getPersonas().catch(() => ({ cards: [], modes: [] })),
+    ])
+      .then(([list, ok, registry]) => {
         if (!alive) return;
         setProfiles(list);
         setOnline(ok);
+        setPersonas(registry.cards);
         if (list.length && !list.some((item) => item.id === profile)) {
           setProfile(list[0].id);
         }
@@ -224,6 +242,28 @@ export default function App() {
           {activeProfile?.description && (
             <p className="desc">{activeProfile.description}</p>
           )}
+        </div>
+
+        <div className="block">
+          <div className="label">Персонажи</div>
+          <div className="models">
+            {(personas.length ? personas : FALLBACK_PERSONAS).map((card) => {
+              const active = (isOperator ? 'operator' : 'lenore') === card.id;
+              return (
+                <button
+                  key={card.id}
+                  className={`model ${active ? 'on' : ''}`}
+                  onClick={() =>
+                    setProfile(card.id === 'operator' ? 'corax/code' : 'corax/chat')
+                  }
+                  title={card.description}
+                >
+                  <span className="model-dot" />
+                  <span className="model-id">{card.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="block grow-list">

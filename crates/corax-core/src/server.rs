@@ -17,6 +17,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::{
     config::Config,
+    personas::Registry,
     profiles,
     providers::{OpenAiProvider, StreamItem},
 };
@@ -24,12 +25,20 @@ use crate::{
 struct AppState {
     deepseek: OpenAiProvider,
     local: OpenAiProvider,
+    personas: Registry,
 }
 
 pub async fn serve(config: Config) -> Result<()> {
     if config.deepseek_key.is_none() {
         tracing::warn!("DEEPSEEK_API_KEY is not set; DeepSeek profiles will return 502");
     }
+
+    let personas = Registry::load();
+    tracing::info!(
+        "personas: {} cards, {} modes",
+        personas.cards.len(),
+        personas.modes.len()
+    );
 
     let state = Arc::new(AppState {
         deepseek: OpenAiProvider::new(
@@ -38,12 +47,14 @@ pub async fn serve(config: Config) -> Result<()> {
             config.deepseek_key.clone(),
         ),
         local: OpenAiProvider::new("local", config.local_base.clone(), None),
+        personas,
     });
 
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(chat))
+        .route("/admin/personas", get(admin_personas))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -64,6 +75,10 @@ async fn health() -> Json<Value> {
 
 async fn models() -> Json<Value> {
     Json(profiles::models_json())
+}
+
+async fn admin_personas(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(state.personas.json())
 }
 
 async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
@@ -89,9 +104,18 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
         upstream["temperature"] = json!(profile.temperature);
     }
 
-    // Persona layer: prepend the profile system prompt, merging with a client one
-    // if it is already first. Persona never overrides base policy — it is data.
-    if !profile.system.is_empty() {
+    // Persona layer: the card's prompt wins when a card is bound to the profile,
+    // otherwise the profile's built-in prompt is used. The card is data, so it
+    // can style the voice but cannot override approvals or tool policy.
+    let system = state
+        .personas
+        .card(card_for_profile(profile.id))
+        .and_then(|card| card.prompt.get("system"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(profile.system);
+
+    if !system.is_empty() {
         let mut messages = upstream
             .get("messages")
             .and_then(Value::as_array)
@@ -105,15 +129,12 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
-                first["content"] = json!(format!("{}\n\n{}", profile.system, existing));
+                first["content"] = json!(format!("{}\n\n{}", system, existing));
             } else {
-                messages.insert(
-                    0,
-                    json!({ "role": "system", "content": profile.system }),
-                );
+                messages.insert(0, json!({ "role": "system", "content": system }));
             }
         } else {
-            messages.push(json!({ "role": "system", "content": profile.system }));
+            messages.push(json!({ "role": "system", "content": system }));
         }
 
         upstream["messages"] = json!(messages);
@@ -162,4 +183,13 @@ fn error(status: StatusCode, message: impl Into<String>) -> Response {
         Json(json!({ "error": { "message": message.into() } })),
     )
         .into_response()
+}
+
+/// Which character card drives a given profile. Empty means "no card".
+fn card_for_profile(profile: &str) -> &'static str {
+    match profile {
+        "corax/chat" => "lenore",
+        "corax/code" | "corax/code-deep" => "operator",
+        _ => "",
+    }
 }

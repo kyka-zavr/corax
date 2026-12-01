@@ -1,0 +1,16 @@
+{
+  "id": "code",
+  "label": "Код",
+  "persona": "operator",
+  "overlay": {
+    "speech": { "warmth": 0.1, "humor": 0.0, "verbosity": 0.2 },
+    "behavior": { "initiative": "important" }
+  },
+  "model_profile": "corax/code",
+  "channels": ["chat", "tray"],
+  "tools": { "fs_read": "allow", "fs_write": "ask", "shell": "ask" },
+  "auto": {
+    "apps": ["code.exe", "devenv.exe", "idea64.exe", "windowsterminal.exe"],
+    "markers": [".git", "Cargo.toml", "package.json"]
+  }
+}

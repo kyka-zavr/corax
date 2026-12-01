@@ -1,0 +1,13 @@
+{
+  "id": "focus",
+  "label": "Фокус",
+  "persona": "operator",
+  "overlay": {
+    "speech": { "warmth": 0.05, "humor": 0.0, "verbosity": 0.15 },
+    "behavior": { "initiative": "off" }
+  },
+  "model_profile": "corax/code",
+  "channels": ["tray"],
+  "tools": {},
+  "auto": { "apps": [] }
+}

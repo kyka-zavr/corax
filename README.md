@@ -41,6 +41,7 @@ ComfyUI для медиа.
 | [docs/11-pet-bodies.md](docs/11-pet-bodies.md) | душа и тела: VRM, ASCII, оверлей, голос |
 | [docs/12-visual-direction.md](docs/12-visual-direction.md) | монохромная готика, палитра, Blender → VRM |
 | [docs/13-proactivity.md](docs/13-proactivity.md) | самостоятельные сообщения: триггеры, лимиты, контекст |
+| [docs/14-nest.md](docs/14-nest.md) | гнездо: коллекция находок, контекст, увядание |
 | [persona/lenore.md](persona/lenore.md) | характер, речь, внешность, границы персонажа |
 
 ## Быстрый старт

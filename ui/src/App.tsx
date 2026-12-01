@@ -146,6 +146,17 @@ export default function App() {
   }
 
   const activeProfile = profiles.find((item) => item.id === profile);
+  const isOperator = profile === 'corax/code' || profile === 'corax/code-deep';
+  const persona = isOperator
+    ? {
+        name: 'Operator',
+        tagline: 'Рабочий режим. Коротко, по делу, без характера.',
+      }
+    : {
+        name: 'Lenore',
+        tagline:
+          'Ворона, которая живёт на твоём ПК. Говорит прямо, приносит полезное, не притворяется человеком.',
+      };
 
   return (
     <div className="app">
@@ -202,7 +213,7 @@ export default function App() {
 
       <main className="chat">
         <header className="chat-head">
-          <div className="chat-title">Lenore</div>
+          <div className="chat-title">{persona.name}</div>
           <div className="status">
             <span className={`dot ${online ? 'on' : online === false ? 'off' : ''}`} />
             <span>{online ? 'gateway' : online === false ? 'offline' : 'connecting'}</span>
@@ -222,11 +233,8 @@ export default function App() {
                 <ellipse cx="60" cy="60" rx="9" ry="21" fill="currentColor" />
                 <circle cx="60" cy="60" r="3.5" fill="#0A0A0B" />
               </svg>
-              <h1>Lenore</h1>
-              <p>
-                Ворона, которая живёт на твоём ПК. Говорит прямо, приносит полезное,
-                не притворяется человеком.
-              </p>
+              <h1>{persona.name}</h1>
+              <p>{persona.tagline}</p>
               <div className="chips">
                 {SUGGESTIONS.map((item) => (
                   <button key={item} className="chip" onClick={() => void send(item)}>

@@ -1,0 +1,37 @@
+# Corax — локальный модельный шлюз (llama-swap)
+#
+# Шаблон. ${ROOT} подставляется скриптом scripts/start-models.ps1.
+# Результат пишется в config.yaml (в git не попадает).
+
+healthCheckTimeout: 180
+logLevel: info
+startPort: 5800
+
+models:
+  "coder-14b-abl":
+    cmd: >
+      ${ROOT}/runtime/llama-cpp-cuda/llama-server.exe
+      --model ${ROOT}/models/coder-14b-abl-Q4_K_M.gguf
+      --host 127.0.0.1 --port ${PORT}
+      --ctx-size 16384
+      --n-gpu-layers 99
+      --flash-attn on
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --jinja
+      --parallel 1
+      --metrics
+    ttl: 900
+
+  "general-8b-abl":
+    cmd: >
+      ${ROOT}/runtime/llama-cpp-cuda/llama-server.exe
+      --model ${ROOT}/models/general-8b-abl-Q4_K_M.gguf
+      --host 127.0.0.1 --port ${PORT}
+      --ctx-size 32768
+      --n-gpu-layers 99
+      --flash-attn on
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --jinja
+      --parallel 1
+      --metrics
+    ttl: 900

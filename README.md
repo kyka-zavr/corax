@@ -1,0 +1,66 @@
+# Corax
+
+**Домашний агент. Ворон, который живёт на твоём ПК.**
+
+Думает, пишет код, видит экран, жмёт кнопки, помнит тебя. Не «чат в окне», а резидентный процесс
+с мозгом, руками, глазами и памятью.
+
+> **Статус:** собран тулчейн, стартовый набор скиллов и модельный шлюз. Ядро (фаза 0) — следующее.
+
+## Идея
+
+Мозг и лицо разделены. Мозг (модельный шлюз + агентный цикл + инструменты + память) — наш и живёт
+локально. Лицо (веб-UI, десктоп-пет, VRM-аватар, голос) — сменный клиент, который подключается
+по HTTP. Поэтому SAP, AIRI, OpenClaw и opencode — не «основа, которую страшно трогать», а
+взаимозаменяемые части.
+
+Один Rust-процесс = ядро + оболочка (Tauri 2, системный WebView2). Снаружи только то, что не имеет
+смысла писать самому: `opencode serve` для глубокого кодинга, `llama-swap` для локальных моделей,
+ComfyUI для медиа.
+
+## Документы
+
+| Файл | О чём |
+|---|---|
+| [docs/00-concept.md](docs/00-concept.md) | суть, четыре контракта, anti-goals |
+| [docs/01-bases.md](docs/01-bases.md) | сравнение SAP / AIRI / AILIS / OpenClaw / Agent Zero |
+| [docs/02-stack.md](docs/02-stack.md) | языки, топология процессов, что откуда берём |
+| [docs/03-models.md](docs/03-models.md) | реестр моделей, роутинг, локальный флот, эскалатор |
+| [docs/04-plan.md](docs/04-plan.md) | фазы 0–6, метрики, риски |
+| [docs/05-skills.md](docs/05-skills.md) | формат скиллов, стартовый набор, магазин |
+| [docs/06-polyglot.md](docs/06-polyglot.md) | матрица «модуль → технология» |
+| [docs/07-toolbox.md](docs/07-toolbox.md) | spec-kit, context7, refero, cult-ui, бюджет инструментов |
+| [docs/08-toolchain.md](docs/08-toolchain.md) | что установлено, почему, что сделать руками |
+| [docs/09-model-manager.md](docs/09-model-manager.md) | добавление провайдеров и моделей из UI |
+
+## Быстрый старт
+
+```powershell
+# 1. Ключ DeepSeek (шифруется DPAPI, в git не попадает)
+.\scripts\set-key.ps1 deepseek
+
+# 2. Модели
+.\scripts\models.ps1 list
+.\scripts\models.ps1 pull all
+
+# 3. Локальный модельный шлюз (OpenAI-совместимый, :5800)
+.\scripts\start-models.ps1
+
+# 4. Скиллы (идемпотентно, sparse checkout + junction'ы)
+.\scripts\install-skills.ps1
+```
+
+## Структура
+
+```
+Corax\
+  docs\              концепт и решения
+  scripts\           установка, ключи, модели
+  runtime\           llama.cpp CUDA, конфиг llama-swap
+  skills\            свои скиллы + _sources (sparse checkout)
+  models\            GGUF
+```
+
+## Лицензия
+
+MIT. Сторонние компоненты — в [THIRD_PARTY.md](THIRD_PARTY.md), каждый со своей лицензией.

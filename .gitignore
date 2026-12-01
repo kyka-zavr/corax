@@ -1,0 +1,25 @@
+# Локальное состояние
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+target/
+dist/
+*.log
+
+# Модели и рантаймы — качаются скриптами, в git не нужны
+models/
+runtime/llama-cpp-cuda/
+runtime/*.zip
+runtime/llama-swap/config.yaml
+
+# Вендорные скиллы — ставятся через scripts/install-skills.ps1
+skills/_sources/
+
+# Секреты
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem

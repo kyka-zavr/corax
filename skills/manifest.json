@@ -1,0 +1,71 @@
+[
+  {
+    "source": "https://github.com/obra/superpowers",
+    "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+    "license": "MIT License Copyright (c) 2025 Jesse Vincent",
+    "skills": [
+      "brainstorming",
+      "diagnosing-superpowers",
+      "dispatching-parallel-agents",
+      "executing-plans",
+      "finishing-a-development-branch",
+      "receiving-code-review",
+      "requesting-code-review",
+      "subagent-driven-development",
+      "systematic-debugging",
+      "test-driven-development",
+      "using-git-worktrees",
+      "using-superpowers",
+      "verification-before-completion",
+      "writing-plans",
+      "writing-skills"
+    ]
+  },
+  {
+    "source": "https://github.com/affaan-m/ECC",
+    "commit": "4adeee6732a12d1540f49a4d50a38ce8c97f9a53",
+    "license": "MIT License Copyright (c) 2026 Affaan Mustafa",
+    "skills": [
+      "agent-architecture-audit",
+      "agent-eval",
+      "agent-introspection-debugging",
+      "agent-security-hardening",
+      "api-design",
+      "benchmark-methodology",
+      "codebase-onboarding",
+      "coding-standards"
+    ]
+  },
+  {
+    "source": "https://github.com/Nutlope/hallmark",
+    "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+    "license": "MIT License Copyright (c) 2026 Hallmark contributors",
+    "skills": [
+      "hallmark"
+    ]
+  },
+  {
+    "source": "https://github.com/Leonxlnx/taste-skill",
+    "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+    "license": "MIT License Copyright (c) 2026 Leonxlnx",
+    "skills": [
+      "taste-skill"
+    ]
+  },
+  {
+    "source": "https://github.com/JuliusBrussee/caveman",
+    "commit": "41d4d9afb04a62a4ced3285326998b44895493b1",
+    "license": "Apache License Version 2.0, January 2004",
+    "skills": [
+      "caveman",
+      "caveman-compress",
+      "caveman-stats"
+    ]
+  },
+  {
+    "source": "https://github.com/github/spec-kit",
+    "commit": "5ee5bb425d447f7a9cf126a2ffa59e5dc705871f",
+    "license": "MIT License Copyright GitHub, Inc.",
+    "skills": []
+  }
+]

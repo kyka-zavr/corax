@@ -6,7 +6,8 @@
 > **Сессии:** SQLite `%APPDATA%\Corax\corax.db` (WAL, foreign keys). Эндпоинты
 > `POST/GET /sessions` и `GET/POST /sessions/{id}/messages`, CLI `corax sessions`.
 > Если в запросе к `/v1/chat/completions` есть `session_id`, ход сохраняется автоматически,
-> включая стрим (запись на `[DONE]`). UI пока на localStorage — следующий шаг.
+> включая стрим (запись на `[DONE]`). UI читает историю из SQLite, переключает разговоры
+> и даёт сессии заголовок по первому сообщению.
 
 ## Цель
 

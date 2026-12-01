@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   checkHealth,
+  createSession,
   getModels,
   getPersonas,
+  getSessionMessages,
+  listSessions,
   streamChat,
   type PersonaCard,
   type Profile,
+  type Session,
 } from './api';
 
 type Msg = {
@@ -22,8 +26,6 @@ const SUGGESTIONS = [
   'Проверь локальную модель',
   'Напиши план на день',
 ];
-
-const STORAGE_KEY = 'corax.session.v1';
 
 const FALLBACK_PERSONAS: PersonaCard[] = [
   { id: 'lenore', name: 'Lenore' },
@@ -54,6 +56,8 @@ function Formatted({ text }: { text: string }) {
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [profile, setProfile] = useState('corax/chat');
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
@@ -67,52 +71,52 @@ export default function App() {
   const stickRef = useRef(true);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as { messages?: Msg[]; profile?: string };
-      if (Array.isArray(saved.messages)) {
-        setMessages(saved.messages.map((message) => ({ ...message, streaming: false })));
-      }
-      if (typeof saved.profile === 'string' && saved.profile) {
-        setProfile(saved.profile);
-      }
-    } catch {
-      // corrupted storage is not fatal
-    }
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({ messages: messages.slice(-200), profile }),
-        );
-      } catch {
-        // storage may be unavailable
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [messages, profile]);
-
-  useEffect(() => {
     let alive = true;
-    Promise.all([
-      getModels(),
-      checkHealth(),
-      getPersonas().catch(() => ({ cards: [], modes: [] })),
-    ])
-      .then(([list, ok, registry]) => {
+
+    (async () => {
+      try {
+        const [list, ok, registry, storedSessions] = await Promise.all([
+          getModels(),
+          checkHealth(),
+          getPersonas().catch(() => ({ cards: [], modes: [] })),
+          listSessions().catch(() => []),
+        ]);
         if (!alive) return;
+
         setProfiles(list);
         setOnline(ok);
         setPersonas(registry.cards);
         if (list.length && !list.some((item) => item.id === profile)) {
           setProfile(list[0].id);
         }
-      })
-      .catch(() => alive && setOnline(false));
+
+        let stored = storedSessions;
+        let active = stored[0];
+        if (!active) {
+          active = await createSession('Новый разговор');
+          stored = [active];
+        }
+        if (!alive) return;
+
+        setSessions(stored);
+        setSessionId(active.id);
+
+        const history = await getSessionMessages(active.id);
+        if (!alive) return;
+        setMessages(
+          history
+            .filter((message) => message.role === 'user' || message.role === 'assistant')
+            .map((message) => ({
+              id: message.id,
+              role: message.role as 'user' | 'assistant',
+              content: message.content,
+            })),
+        );
+      } catch {
+        if (alive) setOnline(false);
+      }
+    })();
+
     taRef.current?.focus();
     return () => {
       alive = false;
@@ -160,6 +164,18 @@ export default function App() {
     const content = (text ?? input).trim();
     if (!content || busy) return;
 
+    let activeSession = sessionId;
+    if (!activeSession) {
+      try {
+        const created = await createSession('Новый разговор');
+        activeSession = created.id;
+        setSessionId(created.id);
+        setSessions((current) => [created, ...current]);
+      } catch {
+        // chat still works without persistence
+      }
+    }
+
     setInput('');
     stickRef.current = true;
     const user: Msg = { id: crypto.randomUUID(), role: 'user', content };
@@ -181,6 +197,7 @@ export default function App() {
       await streamChat(
         {
           model: profile,
+          sessionId: activeSession ?? undefined,
           messages: history.map((message) => ({ role: message.role, content: message.content })),
           signal: controller.signal,
         },
@@ -229,6 +246,7 @@ export default function App() {
       setBusy(false);
       setElapsed(Math.round(performance.now() - started));
       abortRef.current = null;
+      listSessions().then(setSessions).catch(() => {});
     }
   }
 
@@ -236,16 +254,42 @@ export default function App() {
     abortRef.current?.abort();
   }
 
-  function reset() {
+  async function openSession(id: string) {
+    abortRef.current?.abort();
+    setSessionId(id);
+    setElapsed(null);
+    setInput('');
+    try {
+      const history = await getSessionMessages(id);
+      setMessages(
+        history
+          .filter((message) => message.role === 'user' || message.role === 'assistant')
+          .map((message) => ({
+            id: message.id,
+            role: message.role as 'user' | 'assistant',
+            content: message.content,
+          })),
+      );
+    } catch {
+      setMessages([]);
+    }
+    stickRef.current = true;
+    taRef.current?.focus();
+  }
+
+  async function newSession() {
     abortRef.current?.abort();
     setMessages([]);
     setElapsed(null);
     setInput('');
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      const created = await createSession('Новый разговор');
+      setSessions((current) => [created, ...current]);
+      setSessionId(created.id);
     } catch {
-      // ignore
+      setSessionId(null);
     }
+    stickRef.current = true;
     taRef.current?.focus();
   }
 
@@ -265,9 +309,27 @@ export default function App() {
           </div>
         </div>
 
-        <button className="new" onClick={reset}>
+        <button className="new" onClick={() => void newSession()}>
           <span>+</span> Новый разговор
         </button>
+
+        <div className="block">
+          <div className="label">История</div>
+          <div className="models">
+            {sessions.slice(0, 6).map((session) => (
+              <button
+                key={session.id}
+                className={`model ${session.id === sessionId ? 'on' : ''}`}
+                onClick={() => void openSession(session.id)}
+                title={session.title}
+              >
+                <span className="model-dot" />
+                <span className="model-id">{session.title}</span>
+              </button>
+            ))}
+            {!sessions.length && <div className="muted tiny">пока пусто</div>}
+          </div>
+        </div>
 
         <div className="block">
           <div className="label">Профиль</div>
@@ -336,8 +398,8 @@ export default function App() {
             <span className="sep">/</span>
             <span>{profile.replace('corax/', '')}</span>
           </div>
-          <button className="ghost" onClick={reset}>
-            Очистить
+          <button className="ghost" onClick={() => void newSession()}>
+            Новый
           </button>
         </header>
 

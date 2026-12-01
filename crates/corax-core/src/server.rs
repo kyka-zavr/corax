@@ -219,6 +219,17 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
             {
                 tracing::warn!("cannot save user message: {err}");
             }
+
+            let title: String = content
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(60)
+                .collect();
+            if !title.is_empty() {
+                let _ = state.store.autotitle(session_id, &title);
+            }
         }
     }
 

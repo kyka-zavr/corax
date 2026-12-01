@@ -195,6 +195,18 @@ impl Store {
         Ok(())
     }
 
+    /// Give a still-unnamed session a title from its first user message.
+    pub fn autotitle(&self, session_id: &str, title: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex");
+        conn.execute(
+            "UPDATE sessions
+             SET title = ?1, updated_at = ?2
+             WHERE id = ?3 AND (title = 'Новый разговор' OR title = '')",
+            params![title, now(), session_id],
+        )?;
+        Ok(())
+    }
+
     pub fn session_exists(&self, session_id: &str) -> Result<bool> {
         let conn = self.conn.lock().expect("sqlite mutex");
         let count: i64 = conn.query_row(
@@ -287,5 +299,17 @@ mod tests {
 
         assert!(store.messages(&id, 10).unwrap().is_empty());
         assert!(!store.session_exists(&id).unwrap());
+    }
+
+    #[test]
+    fn autotitles_only_the_default_session() {
+        let store = Store::open_memory().unwrap();
+        let id = store.create_session("Новый разговор", None, None).unwrap();
+
+        store.autotitle(&id, "Первый вопрос").unwrap();
+        assert_eq!(store.list_sessions(10).unwrap()[0].title, "Первый вопрос");
+
+        store.autotitle(&id, "Второй вопрос").unwrap();
+        assert_eq!(store.list_sessions(10).unwrap()[0].title, "Первый вопрос");
     }
 }

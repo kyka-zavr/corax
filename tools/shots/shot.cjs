@@ -84,6 +84,14 @@ fs.mkdirSync(OUT, { recursive: true });
   const text = await page.locator('.msg[data-role="assistant"] .msg-body').last().innerText();
   await page.screenshot({ path: path.join(OUT, '03-answer.png') });
 
+  // Reload: history must come back from SQLite, not from memory.
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('.msg', { timeout: 30000 });
+  await page.waitForTimeout(1200);
+  const restored = await page.locator('.msg').count();
+  console.log('MESSAGES AFTER RELOAD:', restored);
+  await page.screenshot({ path: path.join(OUT, '04-restored.png') });
+
   console.log('ANSWER:', text.replace(/\s+/g, ' ').slice(0, 240));
   await browser.close();
 })().catch((err) => {

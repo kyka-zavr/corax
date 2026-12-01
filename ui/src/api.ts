@@ -27,6 +27,54 @@ export type PersonasResponse = {
   modes: PersonaMode[];
 };
 
+export type Session = {
+  id: string;
+  title: string;
+  mode?: string;
+  persona?: string;
+  created_at: number;
+  updated_at: number;
+};
+
+export type StoredMessage = {
+  id: string;
+  session_id: string;
+  role: string;
+  origin?: string;
+  content: string;
+  created_at: number;
+};
+
+export async function listSessions(): Promise<Session[]> {
+  const response = await fetch(`${BASE}/sessions`);
+  if (!response.ok) throw new Error(`sessions: ${response.status}`);
+  const data = await response.json();
+  return (data.sessions ?? []) as Session[];
+}
+
+export async function createSession(title: string): Promise<Session> {
+  const response = await fetch(`${BASE}/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  if (!response.ok) throw new Error(`create session: ${response.status}`);
+  const data = await response.json();
+  return {
+    id: data.id,
+    title: data.title ?? title,
+    created_at: 0,
+    updated_at: 0,
+  };
+}
+
+export async function getSessionMessages(id: string): Promise<StoredMessage[]> {
+  const response = await fetch(`${BASE}/sessions/${encodeURIComponent(id)}/messages`);
+  if (!response.ok) throw new Error(`messages: ${response.status}`);
+  const data = await response.json();
+  return (data.messages ?? []) as StoredMessage[];
+}
+
 export async function getPersonas(): Promise<PersonasResponse> {
   const response = await fetch(`${BASE}/admin/personas`);
   if (!response.ok) throw new Error(`personas: ${response.status}`);
@@ -62,7 +110,7 @@ export async function checkHealth(): Promise<boolean> {
 }
 
 export async function streamChat(
-  params: { model: string; messages: ChatMessage[]; signal: AbortSignal },
+  params: { model: string; sessionId?: string; messages: ChatMessage[]; signal: AbortSignal },
   handlers: Handlers,
 ): Promise<void> {
   const response = await fetch(`${BASE}/v1/chat/completions`, {
@@ -70,6 +118,7 @@ export async function streamChat(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: params.model,
+      session_id: params.sessionId,
       messages: params.messages,
       stream: true,
       max_tokens: 4096,

@@ -27,6 +27,8 @@ ComfyUI для медиа.
 
 ![Нативное окно](docs/assets/native-window.png)
 
+![История после перезагрузки](docs/assets/ui-restored.png)
+
 ![Чат](docs/assets/ui-empty.png)
 
 ![Ответ](docs/assets/ui-answer.png)

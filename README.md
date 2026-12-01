@@ -25,6 +25,8 @@ ComfyUI для медиа.
 
 ## Как это выглядит
 
+![Нативное окно](docs/assets/native-window.png)
+
 ![Чат](docs/assets/ui-empty.png)
 
 ![Ответ](docs/assets/ui-answer.png)

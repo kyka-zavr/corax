@@ -75,6 +75,9 @@ ComfyUI для медиа.
 
 # 6. Агент-исследователь (только чтение: fs_read / fs_list / fs_grep)
 cargo run -p corax-cli -- agent "Найди, где создаётся axum Router"
+
+# 7. Агент с изменениями (каждый шаг подтверждается в терминале)
+cargo run -p corax-cli -- agent --write "Создай note.txt с текстом hello"
 ```
 
 ### Что уже работает

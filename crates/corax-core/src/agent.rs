@@ -1,6 +1,8 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
 };
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -34,13 +36,18 @@ pub struct Outcome {
     pub steps: Vec<Step>,
 }
 
-/// A minimal, read-only agent loop. It can look, but not touch.
+/// Asked before a side-effecting tool runs. Returning false denies it.
+pub type Approver = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
+
+/// A minimal agent loop. Read tools run freely; write and shell need approval.
 pub struct Agent {
     provider: OpenAiProvider,
     model: String,
     system: String,
     cwd: PathBuf,
     max_steps: usize,
+    approver: Approver,
+    allow_writes: bool,
 }
 
 impl Agent {
@@ -61,7 +68,15 @@ impl Agent {
             system: system.into(),
             cwd,
             max_steps: 12,
+            approver: Arc::new(|_, _| false),
+            allow_writes: false,
         }
+    }
+
+    pub fn with_approver(mut self, approver: Approver) -> Self {
+        self.approver = approver;
+        self.allow_writes = true;
+        self
     }
 
     pub async fn run(&self, task: &str) -> Result<Outcome> {
@@ -130,7 +145,7 @@ impl Agent {
                     .unwrap_or("{}");
                 let args: Value = serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}));
 
-                let (ok, content) = match self.execute(&name, &args) {
+                let (ok, content) = match self.execute(&name, &args).await {
                     Ok(value) => (true, value),
                     Err(error) => (false, format!("error: {error}")),
                 };
@@ -156,7 +171,7 @@ impl Agent {
         })
     }
 
-    fn execute(&self, name: &str, args: &Value) -> Result<String> {
+    async fn execute(&self, name: &str, args: &Value) -> Result<String> {
         match name {
             "fs_read" => self.fs_read(args),
             "fs_list" => self.fs_list(args),
@@ -168,6 +183,20 @@ impl Agent {
                 "pid": std::process::id(),
             })
             .to_string()),
+            "fs_write" | "fs_patch" | "shell_run" => {
+                if !self.allow_writes {
+                    bail!("tool disabled: start with --write to allow changes");
+                }
+                if !(self.approver)(name, args) {
+                    bail!("denied by user");
+                }
+                match name {
+                    "fs_write" => self.fs_write(args),
+                    "fs_patch" => self.fs_patch(args),
+                    "shell_run" => self.shell_run(args).await,
+                    _ => unreachable!(),
+                }
+            }
             other => bail!("unknown tool: {other}"),
         }
     }
@@ -241,6 +270,111 @@ impl Agent {
         Ok(truncate(hits.join("\n"), MAX_TOOL_OUTPUT))
     }
 
+    fn fs_write(&self, args: &Value) -> Result<String> {
+        let path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("path is required"))?;
+        let content = args
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("content is required"))?;
+
+        let full = self.resolve_for_write(path)?;
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("cannot create {}", parent.display()))?;
+        }
+        fs::write(&full, content).with_context(|| format!("cannot write {}", full.display()))?;
+
+        Ok(format!(
+            "wrote {} bytes to {}",
+            content.len(),
+            full.display()
+        ))
+    }
+
+    fn fs_patch(&self, args: &Value) -> Result<String> {
+        let path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("path is required"))?;
+        let old = args
+            .get("old")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("old is required"))?;
+        let new = args
+            .get("new")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("new is required"))?;
+
+        let full = self.resolve(path)?;
+        let text = fs::read_to_string(&full)
+            .with_context(|| format!("cannot read {}", full.display()))?;
+
+        let matches = text.matches(old).count();
+        if matches == 0 {
+            bail!("old text not found in {}", full.display());
+        }
+        if matches > 1 {
+            bail!("old text is not unique ({matches} matches) in {}", full.display());
+        }
+
+        let updated = text.replacen(old, new, 1);
+        fs::write(&full, updated).with_context(|| format!("cannot write {}", full.display()))?;
+
+        Ok(format!("patched {}", full.display()))
+    }
+
+    async fn shell_run(&self, args: &Value) -> Result<String> {
+        let command = args
+            .get("command")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("command is required"))?;
+
+        let cwd = match args.get("cwd").and_then(Value::as_str) {
+            Some(path) => self.resolve(path)?,
+            None => self.cwd.clone(),
+        };
+
+        let timeout_ms = args
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(120_000)
+            .min(600_000);
+
+        let mut command_builder = if cfg!(windows) {
+            let mut builder = tokio::process::Command::new("pwsh");
+            builder.args(["-NoProfile", "-NonInteractive", "-Command", command]);
+            builder
+        } else {
+            let mut builder = tokio::process::Command::new("sh");
+            builder.args(["-lc", command]);
+            builder
+        };
+
+        command_builder
+            .current_dir(&cwd)
+            .kill_on_drop(true);
+
+        let output = tokio::time::timeout(
+            Duration::from_millis(timeout_ms),
+            command_builder.output(),
+        )
+        .await
+        .map_err(|_| anyhow!("command timed out after {timeout_ms} ms"))?
+        .with_context(|| format!("failed to run command in {}", cwd.display()))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let code = output.status.code().unwrap_or(-1);
+
+        Ok(truncate(
+            format!("exit {code}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"),
+            MAX_TOOL_OUTPUT,
+        ))
+    }
+
     fn resolve(&self, path: &str) -> Result<PathBuf> {
         let raw = Path::new(path);
         let full = if raw.is_absolute() {
@@ -258,6 +392,56 @@ impl Agent {
         }
         Ok(canonical)
     }
+
+    fn resolve_for_write(&self, path: &str) -> Result<PathBuf> {
+        let raw = Path::new(path);
+        let full = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            self.cwd.join(raw)
+        };
+        let full = normalize(&full);
+
+        if let Ok(canonical) = full.canonicalize() {
+            if !canonical.starts_with(&self.cwd) {
+                bail!("path is outside the workspace");
+            }
+            return Ok(canonical);
+        }
+
+        if !full.starts_with(&self.cwd) {
+            bail!("path is outside the workspace");
+        }
+
+        let parent = full.parent().ok_or_else(|| anyhow!("invalid path"))?;
+        fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+
+        let canonical_parent = parent
+            .canonicalize()
+            .with_context(|| format!("cannot resolve {}", parent.display()))?;
+
+        if !canonical_parent.starts_with(&self.cwd) {
+            bail!("path is outside the workspace");
+        }
+
+        let name = full.file_name().ok_or_else(|| anyhow!("invalid file name"))?;
+        Ok(canonical_parent.join(name))
+    }
+}
+
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 fn walk(dir: &Path, depth: usize, indent: &str, out: &mut String) {
@@ -410,6 +594,53 @@ fn tool_specs() -> Value {
                 "name": "sysinfo",
                 "description": "Return OS, architecture, workspace path and process id.",
                 "parameters": { "type": "object", "properties": {} }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "fs_write",
+                "description": "Create or overwrite a text file inside the workspace. Requires user approval.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "content": { "type": "string" }
+                    },
+                    "required": ["path", "content"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "fs_patch",
+                "description": "Replace one unique fragment in a text file. Fails if the fragment is missing or appears more than once. Requires user approval.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "old": { "type": "string" },
+                        "new": { "type": "string" }
+                    },
+                    "required": ["path", "old", "new"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "shell_run",
+                "description": "Run a non-interactive shell command in the workspace. Requires user approval. Returns exit code, stdout and stderr, truncated.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command": { "type": "string" },
+                        "cwd": { "type": "string" },
+                        "timeout_ms": { "type": "integer", "description": "Default 120000, max 600000" }
+                    },
+                    "required": ["command"]
+                }
             }
         }
     ])

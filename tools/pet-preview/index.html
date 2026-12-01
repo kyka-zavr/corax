@@ -102,6 +102,7 @@
     <div class="row">
       <label class="file">Загрузить .vrm<input id="file" type="file" accept=".vrm,.glb" hidden /></label>
       <button id="asciiBtn">ASCII</button>
+      <button id="colorBtn">Цвет</button>
     </div>
 
     <div class="meta">
@@ -399,6 +400,28 @@ asciiBtn.onclick = () => {
   asciiOn = !asciiOn;
   document.body.classList.toggle('ascii', asciiOn);
   asciiBtn.style.borderColor = asciiOn ? '#F2F2F5' : '';
+};
+
+// Neutral view: no tone mapping, no fog, flat light. Use this to check real colours.
+let neutral = false;
+const colorBtn = document.getElementById('colorBtn');
+colorBtn.onclick = () => {
+  neutral = !neutral;
+  colorBtn.style.borderColor = neutral ? '#F2F2F5' : '';
+
+  renderer.toneMapping = neutral ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = neutral ? 1.0 : 1.05;
+  scene.fog = neutral ? null : new THREE.FogExp2(0x0a0a0b, 0.12);
+  scene.background = neutral ? new THREE.Color(0x202024) : null;
+
+  key.intensity = neutral ? 1.1 : 1.5;
+  rim.intensity = neutral ? 0.45 : 2.6;
+  fill.intensity = neutral ? 0.9 : 0.55;
+  ground.material.color.set(neutral ? 0x2a2a30 : 0x0d0d10);
+
+  scene.traverse((object) => {
+    if (object.material) object.material.needsUpdate = true;
+  });
 };
 
 document.getElementById('file').onchange = (e) => {

@@ -1,0 +1,76 @@
+{
+  "character": "androgynous gothic anime raven familiar, short messy black hair, pale gray skin, tired gray-violet eyes, slender, sharp features",
+  "negative": "lowres, bad anatomy, bad hands, extra fingers, missing fingers, watermark, text, signature, color, saturated, photorealistic, 3d render, blurry, jpeg artifacts",
+  "slots": {
+    "base": {
+      "prompt": "masterpiece, best quality, character reference sheet, front view, standing straight, neutral pose, arms slightly away from body, full body, plain light gray background, monochrome, grayscale, clean lineart, soft shading, {character}",
+      "width": 832,
+      "height": 1216,
+      "seed": 42,
+      "prefix": "lenore/base"
+    },
+    "three_quarter": {
+      "prompt": "masterpiece, best quality, character reference sheet, three-quarter view, standing, neutral pose, full body, plain light gray background, monochrome, grayscale, clean lineart, {character}",
+      "width": 832,
+      "height": 1216,
+      "seed": 42,
+      "prefix": "lenore/three_quarter"
+    },
+    "happy": {
+      "prompt": "masterpiece, best quality, upper body portrait, facing forward, faint smile, relaxed eyes, monochrome, grayscale, plain background, {character}",
+      "width": 1024,
+      "height": 1024,
+      "seed": 43,
+      "prefix": "lenore/happy"
+    },
+    "annoyed": {
+      "prompt": "masterpiece, best quality, upper body portrait, facing forward, narrowed eyes, lowered brows, displeased, monochrome, grayscale, plain background, {character}",
+      "width": 1024,
+      "height": 1024,
+      "seed": 44,
+      "prefix": "lenore/annoyed"
+    },
+    "sad": {
+      "prompt": "masterpiece, best quality, upper body portrait, facing forward, downcast eyes, melancholic, monochrome, grayscale, plain background, {character}",
+      "width": 1024,
+      "height": 1024,
+      "seed": 45,
+      "prefix": "lenore/sad"
+    },
+    "surprised": {
+      "prompt": "masterpiece, best quality, upper body portrait, facing forward, wide eyes, raised brows, slightly open mouth, monochrome, grayscale, plain background, {character}",
+      "width": 1024,
+      "height": 1024,
+      "seed": 46,
+      "prefix": "lenore/surprised"
+    },
+    "eyes_closed": {
+      "prompt": "masterpiece, best quality, face close-up, eyes closed, calm, monochrome, grayscale, plain background, {character}",
+      "width": 1024,
+      "height": 1024,
+      "seed": 47,
+      "prefix": "lenore/eyes_closed"
+    },
+    "mouth_a": {
+      "prompt": "masterpiece, best quality, mouth close-up, open mouth, 'ah' shape, monochrome, grayscale, plain background, {character}",
+      "width": 768,
+      "height": 768,
+      "seed": 48,
+      "prefix": "lenore/mouth_a"
+    },
+    "mouth_i": {
+      "prompt": "masterpiece, best quality, mouth close-up, open mouth, 'ee' shape, monochrome, grayscale, plain background, {character}",
+      "width": 768,
+      "height": 768,
+      "seed": 49,
+      "prefix": "lenore/mouth_i"
+    },
+    "mouth_u": {
+      "prompt": "masterpiece, best quality, mouth close-up, rounded open mouth, 'oo' shape, monochrome, grayscale, plain background, {character}",
+      "width": 768,
+      "height": 768,
+      "seed": 50,
+      "prefix": "lenore/mouth_u"
+    }
+  }
+}

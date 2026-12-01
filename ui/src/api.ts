@@ -151,6 +151,11 @@ export async function approveAgent(id: string, allow: boolean): Promise<boolean>
   return Boolean(data.ok);
 }
 
+export async function cancelAgent(): Promise<boolean> {
+  const response = await fetch(`${BASE}/agent/cancel`, { method: 'POST' });
+  return response.ok;
+}
+
 export async function getPersonas(): Promise<PersonasResponse> {
   const response = await fetch(`${BASE}/admin/personas`);
   if (!response.ok) throw new Error(`personas: ${response.status}`);

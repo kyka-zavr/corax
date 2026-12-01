@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   approveAgent,
+  cancelAgent,
   checkHealth,
   createSession,
   getModels,
@@ -283,6 +284,7 @@ export default function App() {
   }
 
   function stop() {
+    if (mode === 'agent') void cancelAgent();
     abortRef.current?.abort();
   }
 

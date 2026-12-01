@@ -2,7 +2,10 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -85,6 +88,14 @@ impl Gate {
             None => false,
         }
     }
+
+    /// Deny every pending approval. Used when the user cancels a run.
+    pub fn deny_all(&self) {
+        let mut pending = self.pending.lock().expect("approval mutex");
+        for (_, sender) in pending.drain() {
+            let _ = sender.send(false);
+        }
+    }
 }
 
 /// A minimal agent loop. Read tools run freely; write and shell need approval.
@@ -96,6 +107,7 @@ pub struct Agent {
     max_steps: usize,
     approver: Option<Approver>,
     sink: Option<EventSink>,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Agent {
@@ -118,6 +130,7 @@ impl Agent {
             max_steps: 12,
             approver: None,
             sink: None,
+            cancel: None,
         }
     }
 
@@ -129,6 +142,17 @@ impl Agent {
     pub fn with_events(mut self, sink: EventSink) -> Self {
         self.sink = Some(sink);
         self
+    }
+
+    pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
 
     fn emit(&self, event: AgentEvent) {
@@ -145,6 +169,15 @@ impl Agent {
         let mut steps = Vec::new();
 
         for _ in 0..self.max_steps {
+            if self.cancelled() {
+                let answer = "Остановлено пользователем.".to_string();
+                self.emit(AgentEvent::Answer {
+                    text: answer.clone(),
+                    steps: steps.clone(),
+                });
+                return Ok(Outcome { answer, steps });
+            }
+
             let body = json!({
                 "model": self.model,
                 "messages": messages,
@@ -908,5 +941,18 @@ mod tests {
         assert!(!denied.await);
 
         assert!(!gate.resolve("missing", true));
+    }
+
+    #[tokio::test]
+    async fn gate_denies_all_pending() {
+        let gate = Arc::new(Gate::new());
+
+        let first = gate.wait("a".to_string());
+        let second = gate.wait("b".to_string());
+        gate.deny_all();
+
+        assert!(!first.await);
+        assert!(!second.await);
+        assert!(!gate.resolve("a", true));
     }
 }

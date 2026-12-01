@@ -4,8 +4,9 @@
 > Без `--write` — только чтение. С `--write` каждое изменение и команда подтверждается в терминале.
 >
 > **HTTP-агент:** `POST /agent/run` (SSE) и `POST /agent/approve/{id}`. События:
-> `tool_call`, `tool_result`, `approval_required`, `answer`, `error`. Проверено:
-> read-only и запись с подтверждением.
+> `tool_call`, `tool_result`, `approval_required`, `answer`, `error`. `POST /agent/cancel`
+> ставит флаг отмены и отклоняет pending approvals. Проверено: read-only и запись
+> с подтверждением.
 >
 > **UI:** режим «Агент» — папка, тумблер изменений, карточки tool-call, кнопки
 > «Разрешить / Отклонить». Проверено в браузере: 9 tool-карточек, запись после approval.

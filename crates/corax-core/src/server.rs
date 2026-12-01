@@ -1,4 +1,4 @@
-use std::{convert::Infallible, path::PathBuf, sync::Arc};
+use std::{convert::Infallible, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
 
 use anyhow::Result;
 use axum::{
@@ -30,6 +30,7 @@ struct AppState {
     personas: Registry,
     store: Store,
     gate: Arc<Gate>,
+    current_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 pub async fn serve(config: Config) -> Result<()> {
@@ -63,6 +64,7 @@ pub async fn serve(config: Config) -> Result<()> {
         personas,
         store,
         gate: Arc::new(Gate::new()),
+        current_cancel: Mutex::new(None),
     });
 
     let app = Router::new()
@@ -77,6 +79,7 @@ pub async fn serve(config: Config) -> Result<()> {
         )
         .route("/agent/run", post(agent_run))
         .route("/agent/approve/{id}", post(agent_approve))
+        .route("/agent/cancel", post(agent_cancel))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -233,6 +236,9 @@ async fn agent_run(
         let _ = tx_events.try_send(event);
     });
 
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.current_cancel.lock().expect("cancel mutex") = Some(cancel.clone());
+
     let mut agent = Agent::new(
         state.deepseek.clone(),
         model,
@@ -240,7 +246,8 @@ async fn agent_run(
          Изменения и команды требуют подтверждения пользователя. Отвечай коротко.",
         cwd,
     )
-    .with_events(sink.clone());
+    .with_events(sink.clone())
+    .with_cancel(cancel);
 
     if body.allow_writes {
         let gate = state.gate.clone();
@@ -317,6 +324,15 @@ async fn agent_approve(
 ) -> Response {
     let resolved = state.gate.resolve(&id, body.allow);
     Json(json!({ "ok": resolved })).into_response()
+}
+
+async fn agent_cancel(State(state): State<Arc<AppState>>) -> Response {
+    if let Some(cancel) = state.current_cancel.lock().expect("cancel mutex").as_ref() {
+        cancel.store(true, Ordering::Relaxed);
+    }
+    state.gate.deny_all();
+
+    Json(json!({ "ok": true })).into_response()
 }
 
 fn nanos() -> u128 {

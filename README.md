@@ -9,7 +9,8 @@
 Она — лицо системы, он — сама система. См. [docs/10-naming.md](docs/10-naming.md) и
 [persona/lenore.md](persona/lenore.md).
 
-> **Статус:** собран тулчейн, стартовый набор скиллов и модельный шлюз. Ядро (фаза 0) — следующее.
+> **Статус:** фаза 0 — ядро шлюза работает: профили, стрим DeepSeek, health. Дальше — Tauri-окно
+> и агентный цикл.
 
 ## Идея
 
@@ -56,7 +57,20 @@ ComfyUI для медиа.
 
 # 4. Скиллы (идемпотентно, sparse checkout + junction'ы)
 .\scripts\install-skills.ps1
+
+# 5. Шлюз Corax (:8787) — ключ расшифровывается в память процесса
+.\scripts\dev.ps1
 ```
+
+### Что уже работает
+
+```powershell
+curl http://127.0.0.1:8787/health
+curl http://127.0.0.1:8787/v1/models
+```
+
+Профили: `corax/chat`, `corax/code`, `corax/code-deep`, `corax/fast`, `corax/raw`.
+Стриминг OpenAI-совместимый, `reasoning_content` проходит как есть.
 
 ## Структура
 

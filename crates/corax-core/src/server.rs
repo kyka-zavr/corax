@@ -1,4 +1,4 @@
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
 use axum::{
@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use tower_http::cors::CorsLayer;
 
 use crate::{
+    agent::{Agent, AgentEvent, Approver, EventSink, Gate},
     config::Config,
     personas::Registry,
     profiles,
@@ -28,6 +29,7 @@ struct AppState {
     local: OpenAiProvider,
     personas: Registry,
     store: Store,
+    gate: Arc<Gate>,
 }
 
 pub async fn serve(config: Config) -> Result<()> {
@@ -60,6 +62,7 @@ pub async fn serve(config: Config) -> Result<()> {
         local: OpenAiProvider::new("local", config.local_base.clone(), None),
         personas,
         store,
+        gate: Arc::new(Gate::new()),
     });
 
     let app = Router::new()
@@ -72,6 +75,8 @@ pub async fn serve(config: Config) -> Result<()> {
             "/sessions/{id}/messages",
             get(session_messages).post(append_message),
         )
+        .route("/agent/run", post(agent_run))
+        .route("/agent/approve/{id}", post(agent_approve))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -178,8 +183,145 @@ async fn append_message(
     }
 }
 
-async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
-    let requested = body
+#[derive(serde::Deserialize)]
+struct AgentRunRequest {
+    task: String,
+    session_id: Option<String>,
+    cwd: Option<String>,
+    model: Option<String>,
+    #[serde(default)]
+    allow_writes: bool,
+}
+
+async fn agent_run(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<AgentRunRequest>,
+) -> Response {
+    let task = body.task.trim().to_string();
+    if task.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "task is required");
+    }
+
+    let cwd = body.cwd.map(PathBuf::from).unwrap_or_else(|| {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    });
+
+    let model = body
+        .model
+        .unwrap_or_else(|| "deepseek-flash".to_string());
+
+    if let Some(session_id) = &body.session_id {
+        if let Err(err) =
+            state
+                .store
+                .append_message(session_id, "user", Some("agent"), &task, None)
+        {
+            tracing::warn!("cannot save agent task: {err}");
+        }
+    }
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<AgentEvent>(128);
+    let tx_events = tx.clone();
+    let tx_final = tx.clone();
+
+    let sink: EventSink = Arc::new(move |event| {
+        let _ = tx_events.try_send(event);
+    });
+
+    let mut agent = Agent::new(
+        state.deepseek.clone(),
+        model,
+        "Ты работаешь в репозитории. Используй инструменты, чтобы найти факты, не угадывай. \
+         Изменения и команды требуют подтверждения пользователя. Отвечай коротко.",
+        cwd,
+    )
+    .with_events(sink.clone());
+
+    if body.allow_writes {
+        let gate = state.gate.clone();
+        let sink_for_approver = sink.clone();
+
+        let approver: Approver = Arc::new(move |tool, args| {
+            let gate = gate.clone();
+            let sink = sink_for_approver.clone();
+
+            Box::pin(async move {
+                let id = format!("apr_{:x}_{:x}", std::process::id(), nanos());
+                sink(AgentEvent::ApprovalRequired {
+                    id: id.clone(),
+                    tool,
+                    args,
+                });
+                gate.wait(id).await
+            })
+        });
+
+        agent = agent.with_approver(approver);
+    }
+
+    let store = state.store.clone();
+    let session_id = body.session_id.clone();
+
+    tokio::spawn(async move {
+        match agent.run(&task).await {
+            Ok(outcome) => {
+                if let Some(session_id) = &session_id {
+                    if let Err(err) = store.append_message(
+                        session_id,
+                        "assistant",
+                        Some("agent"),
+                        &outcome.answer,
+                        None,
+                    ) {
+                        tracing::warn!("cannot save agent answer: {err}");
+                    }
+                }
+            }
+            Err(err) => {
+                let _ = tx_final.try_send(AgentEvent::Error {
+                    message: err.to_string(),
+                });
+            }
+        }
+        drop(tx_final);
+    });
+
+    let stream = async_stream::stream! {
+        while let Some(event) = rx.recv().await {
+            let data = serde_json::to_string(&event).unwrap_or_default();
+            yield Ok::<Event, Infallible>(Event::default().data(data));
+        }
+        yield Ok::<Event, Infallible>(Event::default().data("[DONE]"));
+    };
+
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct ApprovalDecision {
+    #[serde(default)]
+    allow: bool,
+}
+
+async fn agent_approve(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<ApprovalDecision>,
+) -> Response {
+    let resolved = state.gate.resolve(&id, body.allow);
+    Json(json!({ "ok": resolved })).into_response()
+}
+
+fn nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+}
+
+async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {    let requested = body
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or("corax/chat")

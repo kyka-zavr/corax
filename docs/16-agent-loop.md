@@ -3,6 +3,10 @@
 > **Статус v0:** `corax agent [--write]` умеет читать, писать, патчить и запускать shell.
 > Без `--write` — только чтение. С `--write` каждое изменение и команда подтверждается в терминале.
 >
+> **HTTP-агент:** `POST /agent/run` (SSE) и `POST /agent/approve/{id}`. События:
+> `tool_call`, `tool_result`, `approval_required`, `answer`, `error`. Проверено:
+> read-only и запись с подтверждением. UI-переключатель — следующий шаг.
+>
 > **Сессии:** SQLite `%APPDATA%\Corax\corax.db` (WAL, foreign keys). Эндпоинты
 > `POST/GET /sessions` и `GET/POST /sessions/{id}/messages`, CLI `corax sessions`.
 > Если в запросе к `/v1/chat/completions` есть `session_id`, ход сохраняется автоматически,

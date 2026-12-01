@@ -74,20 +74,32 @@ async fn main() -> Result<()> {
             );
 
             if allow_writes {
-                agent = agent.with_approver(std::sync::Arc::new(|tool, args| {
-                    eprintln!("\n[approval] {tool}");
-                    eprintln!("{}", serde_json::to_string_pretty(args).unwrap_or_default());
-                    eprint!("Разрешить? [y/N] ");
-                    use std::io::Write;
-                    std::io::stdout().flush().ok();
+                let approver: corax_core::agent::Approver =
+                    std::sync::Arc::new(|tool: String, args: serde_json::Value| {
+                        Box::pin(async move {
+                            tokio::task::spawn_blocking(move || {
+                                eprintln!("\n[approval] {tool}");
+                                eprintln!(
+                                    "{}",
+                                    serde_json::to_string_pretty(&args).unwrap_or_default()
+                                );
+                                eprint!("Разрешить? [y/N] ");
+                                use std::io::Write;
+                                std::io::stdout().flush().ok();
 
-                    let mut line = String::new();
-                    std::io::stdin().read_line(&mut line).ok();
-                    matches!(
-                        line.trim().to_ascii_lowercase().as_str(),
-                        "y" | "yes" | "д" | "да"
-                    )
-                }));
+                                let mut line = String::new();
+                                std::io::stdin().read_line(&mut line).ok();
+                                matches!(
+                                    line.trim().to_ascii_lowercase().as_str(),
+                                    "y" | "yes" | "д" | "да"
+                                )
+                            })
+                            .await
+                            .unwrap_or(false)
+                        })
+                    });
+
+                agent = agent.with_approver(approver);
             }
 
             let outcome = agent.run(&task).await?;

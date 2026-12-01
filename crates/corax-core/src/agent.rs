@@ -1,11 +1,14 @@
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use anyhow::{anyhow, bail, Context, Result};
+use futures_util::future::BoxFuture;
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::providers::OpenAiProvider;
@@ -22,7 +25,7 @@ const SKIP_DIRS: &[&str] = &[
     "__pycache__",
 ];
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Step {
     pub tool: String,
     pub args: Value,
@@ -36,8 +39,53 @@ pub struct Outcome {
     pub steps: Vec<Step>,
 }
 
-/// Asked before a side-effecting tool runs. Returning false denies it.
-pub type Approver = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
+/// Events emitted by the agent loop. Serialized to SSE with a `type` tag.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentEvent {
+    ToolCall { tool: String, args: Value },
+    ToolResult { tool: String, ok: bool, result: String },
+    ApprovalRequired { id: String, tool: String, args: Value },
+    Answer { text: String, steps: Vec<Step> },
+    Error { message: String },
+}
+
+pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
+
+/// Asked before a side-effecting tool runs. Resolving false denies it.
+pub type Approver = Arc<dyn Fn(String, Value) -> BoxFuture<'static, bool> + Send + Sync>;
+
+/// Pending approvals, shared between the agent task and the HTTP handler.
+#[derive(Default)]
+pub struct Gate {
+    pending: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
+}
+
+impl Gate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn wait(&self, id: String) -> BoxFuture<'static, bool> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.pending
+            .lock()
+            .expect("approval mutex")
+            .insert(id, sender);
+        Box::pin(async move { receiver.await.unwrap_or(false) })
+    }
+
+    pub fn resolve(&self, id: &str, allow: bool) -> bool {
+        let sender = self.pending.lock().expect("approval mutex").remove(id);
+        match sender {
+            Some(sender) => {
+                let _ = sender.send(allow);
+                true
+            }
+            None => false,
+        }
+    }
+}
 
 /// A minimal agent loop. Read tools run freely; write and shell need approval.
 pub struct Agent {
@@ -46,8 +94,8 @@ pub struct Agent {
     system: String,
     cwd: PathBuf,
     max_steps: usize,
-    approver: Approver,
-    allow_writes: bool,
+    approver: Option<Approver>,
+    sink: Option<EventSink>,
 }
 
 impl Agent {
@@ -68,15 +116,25 @@ impl Agent {
             system: system.into(),
             cwd,
             max_steps: 12,
-            approver: Arc::new(|_, _| false),
-            allow_writes: false,
+            approver: None,
+            sink: None,
         }
     }
 
     pub fn with_approver(mut self, approver: Approver) -> Self {
-        self.approver = approver;
-        self.allow_writes = true;
+        self.approver = Some(approver);
         self
+    }
+
+    pub fn with_events(mut self, sink: EventSink) -> Self {
+        self.sink = Some(sink);
+        self
+    }
+
+    fn emit(&self, event: AgentEvent) {
+        if let Some(sink) = &self.sink {
+            sink(event);
+        }
     }
 
     pub async fn run(&self, task: &str) -> Result<Outcome> {
@@ -117,6 +175,10 @@ impl Agent {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
+                self.emit(AgentEvent::Answer {
+                    text: answer.clone(),
+                    steps: steps.clone(),
+                });
                 return Ok(Outcome { answer, steps });
             }
 
@@ -145,10 +207,21 @@ impl Agent {
                     .unwrap_or("{}");
                 let args: Value = serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}));
 
+                self.emit(AgentEvent::ToolCall {
+                    tool: name.clone(),
+                    args: args.clone(),
+                });
+
                 let (ok, content) = match self.execute(&name, &args).await {
                     Ok(value) => (true, value),
                     Err(error) => (false, format!("error: {error}")),
                 };
+
+                self.emit(AgentEvent::ToolResult {
+                    tool: name.clone(),
+                    ok,
+                    result: content.clone(),
+                });
 
                 steps.push(Step {
                     tool: name.clone(),
@@ -165,10 +238,12 @@ impl Agent {
             }
         }
 
-        Ok(Outcome {
-            answer: "Остановился: превышен лимит шагов.".to_string(),
-            steps,
-        })
+        let answer = "Остановился: превышен лимит шагов.".to_string();
+        self.emit(AgentEvent::Answer {
+            text: answer.clone(),
+            steps: steps.clone(),
+        });
+        Ok(Outcome { answer, steps })
     }
 
     async fn execute(&self, name: &str, args: &Value) -> Result<String> {
@@ -184,10 +259,10 @@ impl Agent {
             })
             .to_string()),
             "fs_write" | "fs_patch" | "shell_run" => {
-                if !self.allow_writes {
-                    bail!("tool disabled: start with --write to allow changes");
-                }
-                if !(self.approver)(name, args) {
+                let Some(approver) = &self.approver else {
+                    bail!("tool disabled: read-only mode");
+                };
+                if !approver(name.to_string(), args.clone()).await {
                     bail!("denied by user");
                 }
                 match name {
@@ -818,5 +893,20 @@ mod tests {
         assert!(out.contains("exit 0"));
 
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn gate_resolves_allow_and_deny() {
+        let gate = Arc::new(Gate::new());
+
+        let allowed = gate.wait("allow".to_string());
+        assert!(gate.resolve("allow", true));
+        assert!(allowed.await);
+
+        let denied = gate.wait("deny".to_string());
+        assert!(gate.resolve("deny", false));
+        assert!(!denied.await);
+
+        assert!(!gate.resolve("missing", true));
     }
 }

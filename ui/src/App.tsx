@@ -30,6 +30,27 @@ const FALLBACK_PERSONAS: PersonaCard[] = [
   { id: 'operator', name: 'Operator' },
 ];
 
+/** Minimal inline markdown: bold, italic, code. No dependencies. */
+function Formatted({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*)/g);
+  return (
+    <>
+      {parts.map((part, index) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return <strong key={index}>{part.slice(2, -2)}</strong>;
+        }
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+          return <code key={index}>{part.slice(1, -1)}</code>;
+        }
+        if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+          return <em key={index}>{part.slice(1, -1)}</em>;
+        }
+        return <span key={index}>{part}</span>;
+      })}
+    </>
+  );
+}
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
@@ -43,6 +64,7 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const stickRef = useRef(true);
 
   useEffect(() => {
     try {
@@ -100,8 +122,23 @@ export default function App() {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el || !stickRef.current) return;
+
+    const scroll = () => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+    };
+
+    scroll();
+    const timer = setTimeout(scroll, 140);
+    return () => clearTimeout(timer);
   }, [messages]);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickRef.current = distance < 80;
+  }
 
   function grow(el: HTMLTextAreaElement) {
     el.style.height = 'auto';
@@ -113,6 +150,7 @@ export default function App() {
     if (!content || busy) return;
 
     setInput('');
+    stickRef.current = true;
     const user: Msg = { id: crypto.randomUUID(), role: 'user', content };
     const assistantId = crypto.randomUUID();
     const history = [...messages, user];
@@ -302,7 +340,7 @@ export default function App() {
           </button>
         </header>
 
-        <div className="messages" ref={scrollRef}>
+        <div className="messages" ref={scrollRef} onScroll={handleScroll}>
           {!messages.length ? (
             <div className="empty">
               <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -335,7 +373,7 @@ export default function App() {
                       </details>
                     )}
                     <div className="msg-body">
-                      {message.content}
+                      <Formatted text={message.content} />
                       {message.streaming && <span className="caret" />}
                     </div>
                     {message.error && <div className="msg-error">{message.error}</div>}

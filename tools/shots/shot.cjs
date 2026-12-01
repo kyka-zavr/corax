@@ -34,6 +34,23 @@ fs.mkdirSync(OUT, { recursive: true });
     .catch(() => console.log('stream did not finish in time'));
   await page.waitForTimeout(1200);
 
+  // Second, long answer: exercise the autoscroll fix.
+  await page.fill(
+    'textarea',
+    'Расскажи о себе подробно: кто ты, что умеешь, чего не можешь. Добавь список из пяти пунктов.',
+  );
+  await page.keyboard.press('Enter');
+  await page
+    .waitForFunction(() => !document.querySelector('.btn.danger'), null, { timeout: 120000 })
+    .catch(() => console.log('second stream did not finish in time'));
+  await page.waitForTimeout(1500);
+
+  const distance = await page.evaluate(() => {
+    const el = document.querySelector('.messages');
+    return el ? el.scrollHeight - el.scrollTop - el.clientHeight : -1;
+  });
+  console.log('SCROLL DISTANCE:', distance);
+
   const text = await page.locator('.msg[data-role="assistant"] .msg-body').last().innerText();
   await page.screenshot({ path: path.join(OUT, '03-answer.png') });
 

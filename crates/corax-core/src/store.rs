@@ -56,6 +56,7 @@ pub struct Message {
 
 /// SQLite-backed history. One connection behind a mutex is enough for a
 /// single-user desktop app; WAL keeps readers from blocking the writer.
+#[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
 }

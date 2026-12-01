@@ -194,6 +194,34 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
+    let session_id = body
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    if let Some(session_id) = &session_id {
+        if let Some(content) = body
+            .get("messages")
+            .and_then(Value::as_array)
+            .and_then(|messages| {
+                messages
+                    .iter()
+                    .rev()
+                    .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+            })
+            .and_then(|message| message.get("content"))
+            .and_then(Value::as_str)
+        {
+            if let Err(err) =
+                state
+                    .store
+                    .append_message(session_id, "user", Some("chat"), content, None)
+            {
+                tracing::warn!("cannot save user message: {err}");
+            }
+        }
+    }
+
     let mut upstream = body;
     upstream["model"] = json!(profile.upstream);
 
@@ -245,19 +273,76 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
     if wants_stream {
         match provider.chat_stream(upstream).await {
             Ok(items) => {
-                let requested = requested.clone();
-                let out = items.map(move |item| -> Result<Event, Infallible> {
-                    match item {
-                        Ok(StreamItem::Chunk(mut chunk)) => {
-                            chunk["model"] = json!(requested);
-                            Ok(Event::default().data(chunk.to_string()))
+                let store = state.store.clone();
+                let stream_session = session_id.clone();
+                let stream_model = requested.clone();
+
+                let out = async_stream::stream! {
+                    let mut accumulated = String::new();
+                    let mut items = items;
+
+                    while let Some(item) = items.next().await {
+                        match item {
+                            Ok(StreamItem::Chunk(mut chunk)) => {
+                                if let Some(delta) = chunk
+                                    .get("choices")
+                                    .and_then(Value::as_array)
+                                    .and_then(|choices| choices.first())
+                                    .and_then(|choice| choice.get("delta"))
+                                    .and_then(|delta| delta.get("content"))
+                                    .and_then(Value::as_str)
+                                {
+                                    accumulated.push_str(delta);
+                                }
+
+                                chunk["model"] = json!(&stream_model);
+                                yield Ok::<Event, Infallible>(
+                                    Event::default().data(chunk.to_string()),
+                                );
+                            }
+                            Ok(StreamItem::Done) => {
+                                if let Some(session_id) = &stream_session {
+                                    if !accumulated.is_empty() {
+                                        if let Err(err) = store.append_message(
+                                            session_id,
+                                            "assistant",
+                                            Some("chat"),
+                                            &accumulated,
+                                            None,
+                                        ) {
+                                            tracing::warn!("cannot save assistant message: {err}");
+                                        }
+                                    }
+                                }
+                                yield Ok::<Event, Infallible>(
+                                    Event::default().data("[DONE]"),
+                                );
+                                return;
+                            }
+                            Err(err) => {
+                                yield Ok::<Event, Infallible>(
+                                    Event::default()
+                                        .event("error")
+                                        .data(json!({ "error": err.to_string() }).to_string()),
+                                );
+                                return;
+                            }
                         }
-                        Ok(StreamItem::Done) => Ok(Event::default().data("[DONE]")),
-                        Err(err) => Ok(Event::default()
-                            .event("error")
-                            .data(json!({ "error": err.to_string() }).to_string())),
                     }
-                });
+
+                    // Upstream closed without [DONE]: keep what we have.
+                    if let Some(session_id) = &stream_session {
+                        if !accumulated.is_empty() {
+                            let _ = store.append_message(
+                                session_id,
+                                "assistant",
+                                Some("chat"),
+                                &accumulated,
+                                None,
+                            );
+                        }
+                    }
+                };
 
                 Sse::new(out).keep_alive(KeepAlive::default()).into_response()
             }
@@ -266,6 +351,29 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
     } else {
         match provider.chat(upstream).await {
             Ok(mut value) => {
+                if let Some(session_id) = &session_id {
+                    let content = value
+                        .get("choices")
+                        .and_then(Value::as_array)
+                        .and_then(|choices| choices.first())
+                        .and_then(|choice| choice.get("message"))
+                        .and_then(|message| message.get("content"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+
+                    if !content.is_empty() {
+                        if let Err(err) = state.store.append_message(
+                            session_id,
+                            "assistant",
+                            Some("chat"),
+                            content,
+                            None,
+                        ) {
+                            tracing::warn!("cannot save assistant message: {err}");
+                        }
+                    }
+                }
+
                 value["model"] = json!(requested);
                 Json(value).into_response()
             }

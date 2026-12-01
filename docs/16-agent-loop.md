@@ -5,7 +5,8 @@
 >
 > **Сессии:** SQLite `%APPDATA%\Corax\corax.db` (WAL, foreign keys). Эндпоинты
 > `POST/GET /sessions` и `GET/POST /sessions/{id}/messages`, CLI `corax sessions`.
-> Чат пока не пишет историю автоматически — это следующий шаг.
+> Если в запросе к `/v1/chat/completions` есть `session_id`, ход сохраняется автоматически,
+> включая стрим (запись на `[DONE]`). UI пока на localStorage — следующий шаг.
 
 ## Цель
 

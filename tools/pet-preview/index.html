@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lenore — preview</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg:#0A0A0B; --elev:#111113; --surface:#17171A;
+    --line:#2A2A2E; --line2:#3D3D43;
+    --muted:#6B6B73; --text:#C9C9D1; --strong:#F2F2F5;
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; background:var(--bg); color:var(--text);
+    font-family:'Inter Tight',system-ui,sans-serif; overflow:hidden; }
+  body::before {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:5;
+    background-image:radial-gradient(circle, #ffffff 0.6px, transparent 0.7px);
+    background-size:5px 5px; opacity:.05; mix-blend-mode:screen;
+  }
+  body::after {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:6;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 3px);
+    opacity:.25;
+  }
+  .shell { display:grid; grid-template-columns: 1fr 320px; height:100%; }
+
+  .stage { position:relative; display:flex; align-items:center; justify-content:center;
+    border-right:1px solid var(--line); background:radial-gradient(circle at 50% 35%, #141418 0%, #0A0A0B 70%); }
+  #view { width:min(78vh, 100%); aspect-ratio:1; display:block; }
+  #ascii { position:absolute; inset:0; display:none; margin:0; padding:18px;
+    font-family:'JetBrains Mono',monospace; font-size:9px; line-height:0.78;
+    letter-spacing:0; color:#E8E8EE; white-space:pre; overflow:hidden;
+    text-shadow:0 0 6px rgba(255,255,255,.18); background:#050506; }
+  .ascii #ascii { display:block; }
+  .ascii #view { visibility:hidden; }
+
+  .hint { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    text-align:center; color:var(--muted); font-size:13px; letter-spacing:.08em;
+    text-transform:uppercase; pointer-events:none; }
+  .hint b { display:block; font-family:'Cormorant Garamond',serif; font-size:30px;
+    letter-spacing:.02em; color:var(--strong); text-transform:none; margin-bottom:8px; }
+  .loaded .hint { display:none; }
+
+  .panel { display:flex; flex-direction:column; padding:22px; gap:18px; overflow:auto; }
+  .brand { font-family:'Cormorant Garamond',serif; font-size:34px; line-height:1; color:var(--strong); }
+  .brand small { display:block; font-family:'JetBrains Mono',monospace; font-size:10px;
+    letter-spacing:.22em; color:var(--muted); margin-top:6px; text-transform:uppercase; }
+
+  .label { font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:.18em;
+    text-transform:uppercase; color:var(--muted); }
+
+  .states { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .states button { appearance:none; background:var(--surface); color:var(--text);
+    border:1px solid var(--line); padding:9px 10px; font-family:'JetBrains Mono',monospace;
+    font-size:11px; letter-spacing:.06em; cursor:pointer; text-align:left; transition:.15s; }
+  .states button:hover { border-color:var(--line2); color:var(--strong); }
+  .states button.on { background:var(--strong); color:var(--bg); border-color:var(--strong); }
+
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row button, .file { appearance:none; background:transparent; color:var(--text);
+    border:1px solid var(--line); padding:8px 10px; font-family:'JetBrains Mono',monospace;
+    font-size:11px; cursor:pointer; }
+  .row button:hover, .file:hover { border-color:var(--line2); color:var(--strong); }
+  .file { display:inline-block; }
+
+  .meta { border-top:1px solid var(--line); padding-top:14px; display:grid; gap:6px;
+    font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--muted); }
+  .meta span { color:var(--text); }
+  .spacer { flex:1; }
+  .foot { font-family:'JetBrains Mono',monospace; font-size:10px; color:var(--muted);
+    letter-spacing:.04em; line-height:1.7; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.187.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://unpkg.com/@pixiv/three-vrm@3.6.1/lib/three-vrm.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div class="shell">
+  <div class="stage" id="stage">
+    <canvas id="view"></canvas>
+    <pre id="ascii"></pre>
+    <div class="hint"><b>Lenore</b>перетащи .vrm сюда или выбери файл</div>
+  </div>
+
+  <aside class="panel">
+    <div class="brand">Lenore<small>preview / corax</small></div>
+
+    <div>
+      <div class="label">Состояние</div>
+      <div class="states" id="states"></div>
+    </div>
+
+    <div class="row">
+      <label class="file">Загрузить .vrm<input id="file" type="file" accept=".vrm,.glb" hidden /></label>
+      <button id="asciiBtn">ASCII</button>
+    </div>
+
+    <div class="meta">
+      <div>state <span id="mState">—</span></div>
+      <div>fps <span id="mFps">—</span></div>
+      <div>model <span id="mModel">—</span></div>
+      <div>verts <span id="mVerts">—</span></div>
+    </div>
+
+    <div class="spacer"></div>
+    <div class="foot">
+      монохром · полутон ·<br/>
+      один персонаж, много тел
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const STATES = ['idle','listen','think','work','speak','wait','happy','annoyed','sleep'];
+let state = 'idle';
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('view');
+const asciiPre = document.getElementById('ascii');
+const mState = document.getElementById('mState');
+const mFps = document.getElementById('mFps');
+const mModel = document.getElementById('mModel');
+const mVerts = document.getElementById('mVerts');
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0a0b, 0.12);
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+camera.position.set(0, 1.35, 2.6);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 1.15, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.2;
+controls.maxDistance = 5;
+controls.maxPolarAngle = Math.PI * 0.56;
+controls.update();
+
+// ---------- light: only grayscale ----------
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+key.position.set(-1.4, 2.4, 2.2);
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0xffffff, 2.6);
+rim.position.set(1.8, 1.6, -2.4);
+scene.add(rim);
+
+const fill = new THREE.HemisphereLight(0xbfbfbf, 0x08080a, 0.55);
+scene.add(fill);
+
+// subtle ground
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(3.2, 64),
+  new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 1, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.001;
+scene.add(ground);
+
+// ---------- model ----------
+let vrm = null;
+let mixer = null;
+let modelName = '—';
+const rest = new Map();
+
+const loader = new GLTFLoader();
+loader.register((parser) => new VRMLoaderPlugin(parser));
+
+function rememberRest(node) {
+  if (!rest.has(node)) rest.set(node, node.quaternion.clone());
+}
+function applyDelta(node, x, y, z) {
+  if (!node) return;
+  const q = rest.get(node);
+  if (!q) return;
+  const e = new THREE.Euler(x, y, z, 'XYZ');
+  node.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(e));
+}
+
+function loadVRM(url, name) {
+  loader.load(url, (gltf) => {
+    const loaded = gltf.userData.vrm;
+    if (!loaded) return alert('Это не VRM: нет userData.vrm');
+
+    if (vrm) {
+      scene.remove(vrm.scene);
+      VRMUtils.deepDispose(vrm.scene);
+      rest.clear();
+    }
+
+    vrm = loaded;
+    if (vrm.meta?.metaVersion === '0') VRMUtils.rotateVRM0(vrm);
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons(gltf.scene);
+
+    vrm.scene.traverse((o) => { o.frustumCulled = false; });
+    scene.add(vrm.scene);
+
+    const head = vrm.humanoid?.getNormalizedBoneNode('head');
+    const spine = vrm.humanoid?.getNormalizedBoneNode('spine');
+    const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+    [head, spine, hips].forEach(n => n && rememberRest(n));
+
+    if (vrm.lookAt) vrm.lookAt.target = camera;
+
+    let verts = 0;
+    vrm.scene.traverse((o) => { if (o.isMesh && o.geometry) verts += o.geometry.attributes.position.count; });
+
+    modelName = name;
+    mModel.textContent = name.length > 22 ? name.slice(0, 21) + '…' : name;
+    mVerts.textContent = verts.toLocaleString('ru-RU');
+    stage.classList.add('loaded');
+  }, undefined, (err) => {
+    console.error(err);
+    alert('Не удалось загрузить VRM. Подробности в консоли.');
+  });
+}
+
+// ---------- procedural states ----------
+let t = 0;
+let blinkTimer = 2 + Math.random() * 3;
+let mouthPhase = 0;
+
+function expression(name, value) {
+  vrm?.expressionManager?.setValue(name, value);
+}
+
+function applyState(dt) {
+  if (!vrm) return;
+  t += dt;
+
+  const head = vrm.humanoid?.getNormalizedBoneNode('head');
+  const spine = vrm.humanoid?.getNormalizedBoneNode('spine');
+  const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+
+  const breath = Math.sin(t * 1.6) * 0.5 + 0.5;
+  let bob = Math.sin(t * 1.6) * 0.006;
+  let headX = Math.sin(t * 0.7) * 0.02;
+  let headY = Math.sin(t * 0.45) * 0.05;
+  let headZ = 0;
+  let spineX = 0;
+
+  expression('happy', 0); expression('angry', 0); expression('sad', 0);
+  expression('relaxed', 0); expression('surprised', 0);
+
+  switch (state) {
+    case 'idle':
+      headY += Math.sin(t * 0.33) * 0.06;
+      break;
+    case 'listen':
+      headY = 0.16; headZ = 0.10; headX = -0.05;
+      expression('relaxed', 0.25);
+      break;
+    case 'think':
+      headX = -0.18; headY = -0.12; headZ = -0.06;
+      expression('relaxed', 0.15);
+      break;
+    case 'work':
+      headX = 0.28; headY = Math.sin(t * 2.2) * 0.04;
+      spineX = 0.10;
+      break;
+    case 'speak':
+      mouthPhase += dt * 9;
+      expression('aa', 0.18 + Math.abs(Math.sin(mouthPhase)) * 0.55);
+      headX = Math.sin(t * 2.4) * 0.03;
+      headY = Math.sin(t * 1.9) * 0.04;
+      break;
+    case 'wait':
+      headX = -0.02; headY = 0.02;
+      expression('surprised', 0.2);
+      break;
+    case 'happy':
+      bob += Math.abs(Math.sin(t * 4.2)) * 0.02;
+      expression('happy', 0.9);
+      headZ = Math.sin(t * 4.2) * 0.03;
+      break;
+    case 'annoyed':
+      headX = 0.06; headY = -0.20; headZ = -0.08;
+      expression('angry', 0.85);
+      break;
+    case 'sleep':
+      headX = 0.16; headY = 0.08; headZ = 0.12;
+      expression('blink', 1);
+      bob = Math.sin(t * 0.8) * 0.004;
+      break;
+  }
+
+  if (hips) hips.position.y = bob;
+  applyDelta(spine, spineX, 0, 0);
+  applyDelta(head, headX, headY, headZ);
+
+  // blink (not while sleeping)
+  if (state !== 'sleep') {
+    blinkTimer -= dt;
+    if (blinkTimer < 0) {
+      expression('blink', 0.9);
+      if (blinkTimer < -0.12) blinkTimer = 2.5 + Math.random() * 4;
+    } else {
+      expression('blink', 0);
+    }
+  }
+
+  if (mixer) mixer.update(dt);
+  vrm.update(dt);
+}
+
+// ---------- ascii pass ----------
+const AW = 104, AH = 58;
+const asciiBuf = document.createElement('canvas');
+asciiBuf.width = AW; asciiBuf.height = AH;
+const actx = asciiBuf.getContext('2d', { willReadFrequently: true });
+const RAMP = ' .:-=+*#%@';
+let asciiOn = false;
+
+function drawAscii() {
+  actx.drawImage(renderer.domElement, 0, 0, AW, AH);
+  const data = actx.getImageData(0, 0, AW, AH).data;
+  const lines = [];
+  for (let y = 0; y < AH; y++) {
+    let line = '';
+    for (let x = 0; x < AW; x++) {
+      const i = (y * AW + x) * 4;
+      const l = (data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722) / 255;
+      line += RAMP[Math.min(RAMP.length - 1, Math.floor(l * RAMP.length))];
+    }
+    lines.push(line);
+  }
+  asciiPre.textContent = lines.join('\n');
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let fpsAcc = 0, fpsFrames = 0;
+
+function resize() {
+  const w = canvas.clientWidth || 600;
+  const h = canvas.clientHeight || 600;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  applyState(dt);
+  controls.update();
+  renderer.render(scene, camera);
+  if (asciiOn) drawAscii();
+
+  fpsAcc += dt; fpsFrames++;
+  if (fpsAcc > 0.5) {
+    mFps.textContent = Math.round(fpsFrames / fpsAcc);
+    fpsAcc = 0; fpsFrames = 0;
+  }
+}
+
+// ---------- UI ----------
+const statesEl = document.getElementById('states');
+for (const s of STATES) {
+  const b = document.createElement('button');
+  b.textContent = s;
+  b.onclick = () => {
+    state = s;
+    mState.textContent = s;
+    [...statesEl.children].forEach(c => c.classList.toggle('on', c === b));
+  };
+  statesEl.appendChild(b);
+}
+statesEl.firstChild.classList.add('on');
+mState.textContent = state;
+
+const asciiBtn = document.getElementById('asciiBtn');
+asciiBtn.onclick = () => {
+  asciiOn = !asciiOn;
+  document.body.classList.toggle('ascii', asciiOn);
+  asciiBtn.style.borderColor = asciiOn ? '#F2F2F5' : '';
+};
+
+document.getElementById('file').onchange = (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  loadVRM(URL.createObjectURL(f), f.name);
+};
+
+['dragover','dragenter'].forEach(ev => stage.addEventListener(ev, e => e.preventDefault()));
+stage.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (!f) return;
+  loadVRM(URL.createObjectURL(f), f.name);
+});
+
+resize();
+loop();
+</script>
+</body>
+</html>

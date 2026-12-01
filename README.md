@@ -37,6 +37,8 @@ ComfyUI для медиа.
 | [docs/08-toolchain.md](docs/08-toolchain.md) | что установлено, почему, что сделать руками |
 | [docs/09-model-manager.md](docs/09-model-manager.md) | добавление провайдеров и моделей из UI |
 | [docs/10-naming.md](docs/10-naming.md) | Corax и Lenore: почему два имени |
+| [docs/11-pet-bodies.md](docs/11-pet-bodies.md) | душа и тела: VRM, ASCII, оверлей, голос |
+| [docs/12-visual-direction.md](docs/12-visual-direction.md) | монохромная готика, палитра, Blender → VRM |
 | [persona/lenore.md](persona/lenore.md) | характер, речь, внешность, границы персонажа |
 
 ## Быстрый старт
@@ -61,10 +63,12 @@ ComfyUI для медиа.
 ```
 Corax\
   docs\              концепт и решения
+  persona\           характер и речи Lenore
   scripts\           установка, ключи, модели
   runtime\           llama.cpp CUDA, конфиг llama-swap
   skills\            свои скиллы + _sources (sparse checkout)
   models\            GGUF
+  tools\pet-preview\ стенд для VRM и ASCII
 ```
 
 ## Лицензия

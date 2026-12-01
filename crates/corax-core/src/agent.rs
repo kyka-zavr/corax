@@ -540,8 +540,7 @@ fn truncate(mut value: String, max: usize) -> String {
     value
 }
 
-fn tool_specs() -> Value {
-    json!([
+fn tool_specs() -> Value {    json!([
         {
             "type": "function",
             "function": {
@@ -644,4 +643,180 @@ fn tool_specs() -> Value {
             }
         }
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workspace(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "corax-test-{name}-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn agent(dir: &Path) -> Agent {
+        Agent::new(
+            OpenAiProvider::new("test", "http://127.0.0.1:9", None),
+            "test",
+            "",
+            dir,
+        )
+    }
+
+    #[test]
+    fn fs_read_numbers_lines_and_respects_range() {
+        let dir = workspace("read");
+        fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+
+        let out = agent(&dir)
+            .fs_read(&json!({ "path": "a.txt", "start": 2, "end": 3 }))
+            .unwrap();
+
+        assert!(out.contains("2  two"));
+        assert!(out.contains("3  three"));
+        assert!(!out.contains("one"));
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_read_rejects_path_outside_workspace() {
+        let dir = workspace("outside-read");
+        let outside = std::env::temp_dir().join(format!(
+            "corax-outside-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(&outside, "secret").unwrap();
+
+        let error = agent(&dir)
+            .fs_read(&json!({ "path": outside.to_string_lossy() }))
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("outside"));
+
+        fs::remove_file(outside).ok();
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_write_creates_nested_directories() {
+        let dir = workspace("write");
+        let out = agent(&dir)
+            .fs_write(&json!({ "path": "nested/deep/note.txt", "content": "hi" }))
+            .unwrap();
+
+        assert!(out.contains("wrote"));
+        assert_eq!(
+            fs::read_to_string(dir.join("nested/deep/note.txt")).unwrap(),
+            "hi"
+        );
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_write_rejects_parent_escape() {
+        let dir = workspace("escape");
+        let error = agent(&dir)
+            .fs_write(&json!({ "path": "../escape.txt", "content": "x" }))
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("outside"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_patch_requires_a_unique_fragment() {
+        let dir = workspace("patch");
+        fs::write(dir.join("f.txt"), "a a").unwrap();
+        let agent = agent(&dir);
+
+        let error = agent
+            .fs_patch(&json!({ "path": "f.txt", "old": "a", "new": "b" }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not unique"));
+
+        fs::write(dir.join("f.txt"), "hello").unwrap();
+        agent
+            .fs_patch(&json!({ "path": "f.txt", "old": "hello", "new": "bye" }))
+            .unwrap();
+        assert_eq!(fs::read_to_string(dir.join("f.txt")).unwrap(), "bye");
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_grep_finds_text_and_skips_noise() {
+        let dir = workspace("grep");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("src/main.rs"),
+            "fn main() { println!(\"needle\"); }\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("target")).unwrap();
+        fs::write(dir.join("target/skip.rs"), "needle").unwrap();
+
+        let out = agent(&dir)
+            .fs_grep(&json!({ "query": "needle", "glob": ".rs" }))
+            .unwrap();
+
+        assert!(out.contains("main.rs"));
+        assert!(!out.contains("skip.rs"));
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn fs_list_skips_build_directories() {
+        let dir = workspace("list");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/main.rs"), "").unwrap();
+        fs::create_dir_all(dir.join("target")).unwrap();
+
+        let out = agent(&dir)
+            .fs_list(&json!({ "path": ".", "depth": 2 }))
+            .unwrap();
+
+        assert!(out.contains("src/"));
+        assert!(out.contains("main.rs"));
+        assert!(!out.contains("target"));
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn shell_run_returns_output_and_exit_code() {
+        let dir = workspace("shell");
+        let command = if cfg!(windows) {
+            "Write-Output hello"
+        } else {
+            "echo hello"
+        };
+
+        let out = agent(&dir)
+            .shell_run(&json!({ "command": command }))
+            .await
+            .unwrap();
+
+        assert!(out.contains("hello"));
+        assert!(out.contains("exit 0"));
+
+        fs::remove_dir_all(dir).ok();
+    }
 }

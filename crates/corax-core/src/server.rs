@@ -2,7 +2,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use anyhow::Result;
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::StatusCode,
     response::{
         sse::{Event, KeepAlive, Sse},
@@ -20,12 +20,14 @@ use crate::{
     personas::Registry,
     profiles,
     providers::{OpenAiProvider, StreamItem},
+    store::Store,
 };
 
 struct AppState {
     deepseek: OpenAiProvider,
     local: OpenAiProvider,
     personas: Registry,
+    store: Store,
 }
 
 pub async fn serve(config: Config) -> Result<()> {
@@ -40,6 +42,15 @@ pub async fn serve(config: Config) -> Result<()> {
         personas.modes.len()
     );
 
+    let store = match Store::open(&Store::default_path()) {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::warn!("sqlite unavailable ({error}); sessions are in-memory");
+            Store::open_memory().expect("in-memory sqlite")
+        }
+    };
+    tracing::info!("history: {}", Store::default_path().display());
+
     let state = Arc::new(AppState {
         deepseek: OpenAiProvider::new(
             "deepseek",
@@ -48,6 +59,7 @@ pub async fn serve(config: Config) -> Result<()> {
         ),
         local: OpenAiProvider::new("local", config.local_base.clone(), None),
         personas,
+        store,
     });
 
     let app = Router::new()
@@ -55,6 +67,11 @@ pub async fn serve(config: Config) -> Result<()> {
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(chat))
         .route("/admin/personas", get(admin_personas))
+        .route("/sessions", get(list_sessions).post(create_session))
+        .route(
+            "/sessions/{id}/messages",
+            get(session_messages).post(append_message),
+        )
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -79,6 +96,86 @@ async fn models() -> Json<Value> {
 
 async fn admin_personas(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(state.personas.json())
+}
+
+#[derive(serde::Deserialize)]
+struct NewSessionRequest {
+    title: Option<String>,
+    mode: Option<String>,
+    persona: Option<String>,
+}
+
+async fn list_sessions(State(state): State<Arc<AppState>>) -> Response {
+    match state.store.list_sessions(50) {
+        Ok(sessions) => Json(json!({ "sessions": sessions })).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+async fn create_session(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<NewSessionRequest>,
+) -> Response {
+    let title = body
+        .title
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "Новая сессия".to_string());
+
+    match state.store.create_session(
+        &title,
+        body.mode.as_deref(),
+        body.persona.as_deref(),
+    ) {
+        Ok(id) => Json(json!({ "id": id, "title": title })).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+async fn session_messages(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.store.session_exists(&id) {
+        Ok(false) => return error(StatusCode::NOT_FOUND, "session not found"),
+        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+        Ok(true) => {}
+    }
+
+    match state.store.messages(&id, 500) {
+        Ok(messages) => Json(json!({ "messages": messages })).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct AppendMessageRequest {
+    role: String,
+    origin: Option<String>,
+    content: String,
+    meta: Option<String>,
+}
+
+async fn append_message(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<AppendMessageRequest>,
+) -> Response {
+    match state.store.session_exists(&id) {
+        Ok(false) => return error(StatusCode::NOT_FOUND, "session not found"),
+        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+        Ok(true) => {}
+    }
+
+    match state.store.append_message(
+        &id,
+        &body.role,
+        body.origin.as_deref(),
+        &body.content,
+        body.meta.as_deref(),
+    ) {
+        Ok(message_id) => Json(json!({ "id": message_id })).into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+    }
 }
 
 async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {

@@ -78,6 +78,10 @@ cargo run -p corax-cli -- agent "Найди, где создаётся axum Rout
 
 # 7. Агент с изменениями (каждый шаг подтверждается в терминале)
 cargo run -p corax-cli -- agent --write "Создай note.txt с текстом hello"
+
+# 8. Сессии
+cargo run -p corax-cli -- sessions
+cargo run -p corax-cli -- sessions new "Эксперимент"
 ```
 
 ### Что уже работает

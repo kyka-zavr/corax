@@ -103,6 +103,41 @@ async fn main() -> Result<()> {
             println!("{}", outcome.answer);
             Ok(())
         }
-        other => anyhow::bail!("unknown command: {other} (serve | models | check)"),
+        "sessions" => {
+            let store = corax_core::store::Store::open(&corax_core::store::Store::default_path())?;
+            match std::env::args().nth(2).as_deref() {
+                Some("new") => {
+                    let title = std::env::args().skip(3).collect::<Vec<_>>().join(" ");
+                    let title = if title.trim().is_empty() {
+                        "Новая сессия".to_string()
+                    } else {
+                        title
+                    };
+                    let id = store.create_session(&title, None, None)?;
+                    println!("{id}");
+                }
+                Some("show") => {
+                    let id = std::env::args()
+                        .nth(3)
+                        .ok_or_else(|| anyhow::anyhow!("usage: corax sessions show <id>"))?;
+                    for message in store.messages(&id, 200)? {
+                        println!("[{}] {}", message.role, message.content);
+                    }
+                }
+                _ => {
+                    let sessions = store.list_sessions(20)?;
+                    if sessions.is_empty() {
+                        println!("(no sessions)");
+                    }
+                    for session in sessions {
+                        println!("{}\t{}\t{}", session.id, session.title, session.updated_at);
+                    }
+                }
+            }
+            Ok(())
+        }
+        other => anyhow::bail!(
+            "unknown command: {other} (serve | models | check | agent | sessions)"
+        ),
     }
 }

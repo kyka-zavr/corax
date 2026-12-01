@@ -7,6 +7,7 @@ pub mod profiles;
 pub mod providers;
 pub mod secrets;
 pub mod server;
+pub mod store;
 
 pub use config::Config;
 pub use server::serve;

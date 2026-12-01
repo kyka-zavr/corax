@@ -2,7 +2,10 @@
 
 > **Статус v0:** `corax agent [--write]` умеет читать, писать, патчить и запускать shell.
 > Без `--write` — только чтение. С `--write` каждое изменение и команда подтверждается в терминале.
-> HTTP-approvals, audit-log и SSE — следующий шаг.
+>
+> **Сессии:** SQLite `%APPDATA%\Corax\corax.db` (WAL, foreign keys). Эндпоинты
+> `POST/GET /sessions` и `GET/POST /sessions/{id}/messages`, CLI `corax sessions`.
+> Чат пока не пишет историю автоматически — это следующий шаг.
 
 ## Цель
 

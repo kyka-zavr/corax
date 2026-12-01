@@ -62,11 +62,11 @@ Corax.exe (Rust, Tauri 2)
 
 ## Фаза 1 — агентное ядро (2–3 дня)
 
-- [ ] SQLite WAL: `sessions`, `messages`, `events`, `tool_calls`, `approvals`, `artifacts`.
+- [x] SQLite WAL: `sessions`, `messages` (остальные таблицы — по мере агентного цикла).
 - [ ] Цикл: `plan → tool_call → observe → repair → done`, лимит шагов и бюджета, отмена.
 - [ ] Approvals: `allow/ask/deny` на инструмент, грант `once/session/always`.
 - [ ] Audit-log: кто, что, когда, результат, длительность.
-- [ ] Инструменты v1: `fs_read`, `fs_write`, `fs_patch`, `fs_list`, `fs_grep`, `shell`, `sysinfo`, `clipboard`.
+- [x] Инструменты v1: `fs_read`, `fs_write`, `fs_patch`, `fs_list`, `fs_grep`, `shell`, `sysinfo` (approvals пока в терминале).
 - [ ] SSE `/agent/events/{id}`: `token`, `tool_call`, `tool_result`, `approval_required`, `done`, `error`.
 - [ ] Восстановление после падения: сессия продолжается с последнего события.
 

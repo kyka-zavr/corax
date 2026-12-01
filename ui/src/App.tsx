@@ -122,16 +122,27 @@ export default function App() {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !stickRef.current) return;
+    if (!el) return;
 
     const scroll = () => {
       if (stickRef.current) el.scrollTop = el.scrollHeight;
     };
 
     scroll();
-    const timer = setTimeout(scroll, 140);
-    return () => clearTimeout(timer);
+    // Fonts and layout settle after paint; re-pin a few times.
+    const timers = [60, 180, 360].map((ms) => setTimeout(scroll, ms));
+    return () => timers.forEach(clearTimeout);
   }, [messages]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   function handleScroll() {
     const el = scrollRef.current;

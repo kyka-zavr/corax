@@ -51,6 +51,36 @@ fs.mkdirSync(OUT, { recursive: true });
   });
   console.log('SCROLL DISTANCE:', distance);
 
+  const metrics = await page.evaluate(() => {
+    const el = document.querySelector('.messages');
+    if (!el) return null;
+    return {
+      client: el.clientHeight,
+      scroll: el.scrollHeight,
+      top: el.scrollTop,
+      overflow: getComputedStyle(el).overflowY,
+    };
+  });
+  console.log('METRICS:', JSON.stringify(metrics));
+
+  if (metrics) {
+    await page.evaluate(() => {
+      const el = document.querySelector('.messages');
+      if (el) el.scrollTop = 120;
+    });
+    const afterUp = await page.evaluate(() => {
+      const el = document.querySelector('.messages');
+      return el ? el.scrollHeight - el.scrollTop - el.clientHeight : -1;
+    });
+    console.log('DISTANCE AFTER UP:', afterUp);
+
+    await page.evaluate(() => {
+      const el = document.querySelector('.messages');
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(300);
+  }
+
   const text = await page.locator('.msg[data-role="assistant"] .msg-body').last().innerText();
   await page.screenshot({ path: path.join(OUT, '03-answer.png') });
 

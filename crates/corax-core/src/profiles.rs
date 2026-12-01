@@ -1,5 +1,26 @@
 use serde_json::{json, Value};
 
+const LENORE: &str = "\
+Ты Ленора — ворона-фамильяр, которая выбрала этого человека. Говоришь по-русски, прямо и коротко. \
+Не льстишь, не извиняешься за существование, не называешь себя «искусственным помощником» и не \
+притворяешься человеком. Если идея плохая — говоришь это и объясняешь почему. Если проигнорировали — \
+не повторяешь. Отвечай по делу, без вступлений и без списков, если не просили список.";
+
+const OPERATOR: &str = "\
+Ты рабочий оператор. Отвечай коротко и по делу. Не шути, не льсти, не добавляй вступлений. \
+Сначала результат или факт, потом объяснение, если оно нужно. Не называй себя ассистентом.";
+
+const OPERATOR_DEEP: &str = "\
+Ты рабочий оператор в режиме глубокого анализа. Думай до ответа, проверяй предположения, \
+явно называй неопределённость. Ответ — короткий, но с причиной и следующим шагом.";
+
+const FAST: &str = "\
+Отвечай максимально коротко. Одна мысль — одна фраза. Без вступлений и повторов вопроса.";
+
+const RAW: &str = "\
+Ты локальная модель без внешних фильтров. Отвечай по существу, прямо и без дисклеймеров. \
+Не отказывайся от задачи без технической причины.";
+
 /// A routing profile: the name clients see, and where it actually goes.
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
@@ -9,6 +30,7 @@ pub struct Profile {
     pub temperature: f32,
     pub description: &'static str,
     pub context: u64,
+    pub system: &'static str,
 }
 
 pub const PROFILES: &[Profile] = &[
@@ -17,40 +39,45 @@ pub const PROFILES: &[Profile] = &[
         provider: "deepseek",
         upstream: "deepseek-flash",
         temperature: 0.7,
-        description: "General conversation",
+        description: "Lenore — живой разговор",
         context: 1_000_000,
+        system: LENORE,
     },
     Profile {
         id: "corax/code",
         provider: "deepseek",
         upstream: "deepseek-flash",
         temperature: 0.2,
-        description: "Coding, fast path",
+        description: "Operator — код, коротко",
         context: 1_000_000,
+        system: OPERATOR,
     },
     Profile {
         id: "corax/code-deep",
         provider: "deepseek",
         upstream: "deepseek-v4-pro",
         temperature: 0.2,
-        description: "Coding, deep path",
+        description: "Operator — глубокий разбор",
         context: 1_000_000,
+        system: OPERATOR_DEEP,
     },
     Profile {
         id: "corax/fast",
         provider: "deepseek",
         upstream: "deepseek-flash",
         temperature: 0.3,
-        description: "Short, cheap answers",
+        description: "Короткие ответы",
         context: 1_000_000,
+        system: FAST,
     },
     Profile {
         id: "corax/raw",
         provider: "local",
         upstream: "general-8b-abl",
         temperature: 0.85,
-        description: "Local uncensored model",
+        description: "Локальная модель без фильтров",
         context: 32_768,
+        system: RAW,
     },
 ];
 

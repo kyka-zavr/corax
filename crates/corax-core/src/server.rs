@@ -89,6 +89,36 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
         upstream["temperature"] = json!(profile.temperature);
     }
 
+    // Persona layer: prepend the profile system prompt, merging with a client one
+    // if it is already first. Persona never overrides base policy — it is data.
+    if !profile.system.is_empty() {
+        let mut messages = upstream
+            .get("messages")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        if let Some(first) = messages.first_mut() {
+            if first.get("role").and_then(Value::as_str) == Some("system") {
+                let existing = first
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                first["content"] = json!(format!("{}\n\n{}", profile.system, existing));
+            } else {
+                messages.insert(
+                    0,
+                    json!({ "role": "system", "content": profile.system }),
+                );
+            }
+        } else {
+            messages.push(json!({ "role": "system", "content": profile.system }));
+        }
+
+        upstream["messages"] = json!(messages);
+    }
+
     let provider = match profile.provider {
         "local" => &state.local,
         _ => &state.deepseek,

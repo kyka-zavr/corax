@@ -23,6 +23,12 @@
 смысла писать самому: `opencode serve` для глубокого кодинга, `llama-swap` для локальных моделей,
 ComfyUI для медиа.
 
+## Как это выглядит
+
+![Чат](docs/assets/ui-empty.png)
+
+![Ответ](docs/assets/ui-answer.png)
+
 ## Документы
 
 | Файл | О чём |

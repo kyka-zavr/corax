@@ -13,6 +13,9 @@ runtime/llama-cpp-cuda/
 runtime/*.zip
 runtime/llama-swap/config.yaml
 
+# Генерённые скриншоты
+tools/shots/out/
+
 # Вендорные скиллы — ставятся через scripts/install-skills.ps1
 skills/_sources/
 

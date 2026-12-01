@@ -251,24 +251,18 @@ export default function App() {
 
   const activeProfile = profiles.find((item) => item.id === profile);
   const isOperator = profile === 'corax/code' || profile === 'corax/code-deep';
-  const persona = isOperator
-    ? {
-        name: 'Operator',
-        tagline: 'Рабочий режим. Коротко, по делу, без характера.',
-      }
-    : {
-        name: 'Lenore',
-        tagline:
-          'Ворона, которая живёт на твоём ПК. Говорит прямо, приносит полезное, не притворяется человеком.',
-      };
+  const personaName = isOperator ? 'Operator' : 'Lenore';
 
   return (
     <div className="app">
       <aside className="rail">
         <div className="brand">
-          <div className="mark">CORAX</div>
-          <div className="name">Lenore</div>
-          <div className="sub">v0.1 · local first</div>
+          <img className="brand-logo" src="/logo.svg" alt="" />
+          <div className="brand-text">
+            <div className="mark">CORAX</div>
+            <div className="name">Lenore</div>
+            <div className="sub">v0.1 · local first</div>
+          </div>
         </div>
 
         <button className="new" onClick={reset}>
@@ -331,15 +325,11 @@ export default function App() {
             {!profiles.length && <div className="muted tiny">шлюз не отвечает</div>}
           </div>
         </div>
-
-        <div className="rail-foot">
-          <div>ворона, которая выбрала тебя</div>
-        </div>
       </aside>
 
       <main className="chat">
         <header className="chat-head">
-          <div className="chat-title">{persona.name}</div>
+          <div className="chat-title">{personaName}</div>
           <div className="status">
             <span className={`dot ${online ? 'on' : online === false ? 'off' : ''}`} />
             <span>{online ? 'gateway' : online === false ? 'offline' : 'connecting'}</span>
@@ -359,8 +349,8 @@ export default function App() {
                 <ellipse cx="60" cy="60" rx="9" ry="21" fill="currentColor" />
                 <circle cx="60" cy="60" r="3.5" fill="#0A0A0B" />
               </svg>
-              <h1>{persona.name}</h1>
-              <p>{persona.tagline}</p>
+              <h1>{personaName}</h1>
+              <p>Прямо, коротко, по делу.</p>
               <div className="chips">
                 {SUGGESTIONS.map((item) => (
                   <button key={item} className="chip" onClick={() => void send(item)}>
@@ -462,18 +452,8 @@ export default function App() {
           <div className="kv"><span>остановить</span><b>Стоп</b></div>
         </div>
 
-        <div className="block">
-          <div className="label">Скоро</div>
-          <div className="muted tiny lines">
-            гнездо<br />
-            проактивные сообщения<br />
-            карточки персонажей<br />
-            пет
-          </div>
-        </div>
-
         <div className="rail-foot">
-          <div>монохром · полутон ·<br />один персонаж, много тел</div>
+          <div>corax</div>
         </div>
       </aside>
     </div>

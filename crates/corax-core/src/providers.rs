@@ -88,7 +88,9 @@ impl OpenAiProvider {
         let mut bytes = Box::pin(response.bytes_stream());
 
         let stream = async_stream::stream! {
-            let mut buffer = String::new();
+            // Byte buffer, not String: a multi-byte UTF-8 character may be split
+            // across network chunks. We only decode complete SSE lines.
+            let mut buffer: Vec<u8> = Vec::new();
 
             while let Some(chunk) = bytes.next().await {
                 let chunk = match chunk {
@@ -99,12 +101,16 @@ impl OpenAiProvider {
                     }
                 };
 
-                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                buffer.extend_from_slice(&chunk);
 
-                while let Some(position) = buffer.find('\n') {
-                    let line = buffer[..position].trim_end_matches('\r').to_string();
-                    buffer.drain(..=position);
+                while let Some(position) = buffer.iter().position(|byte| *byte == b'\n') {
+                    let mut line: Vec<u8> = buffer.drain(..=position).collect();
+                    line.pop();
+                    if line.last() == Some(&b'\r') {
+                        line.pop();
+                    }
 
+                    let line = String::from_utf8_lossy(&line);
                     let Some(data) = line.strip_prefix("data:") else {
                         continue;
                     };

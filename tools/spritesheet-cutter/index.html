@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Corax Cutter — части персонажа</title>
+<style>
+  :root{
+    --bg:#08080c; --elev:#0e0e14; --surface:#15151d;
+    --line:#262632; --line2:#3a3a49;
+    --muted:#6e6e80; --text:#c7c7d4; --strong:#f1f1f7;
+    --accent:#9a8fb8; --danger:#a34848; --ok:#4e7a5a;
+    --mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;overflow:hidden}
+  .app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100dvh}
+  header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--bg)}
+  header h1{font-family:Georgia,serif;font-size:22px;font-weight:500;margin:0;color:var(--strong)}
+  header .tag{font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+  header .status{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .stage{position:relative;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;background:radial-gradient(circle at 50% 40%,#121218 0%,#08080c 70%)}
+  #view{display:none;max-width:100%;max-height:calc(100dvh - 100px);cursor:crosshair;background:repeating-conic-gradient(#191920 0% 25%,#121218 0% 50%) 50%/18px 18px;image-rendering:auto}
+  #drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;cursor:pointer;color:var(--muted);font-size:13px}
+  #drop b{font-family:Georgia,serif;font-size:34px;font-weight:500;color:var(--strong)}
+  #drop small{font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+  .panel{border-left:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+  .label{font-family:var(--mono);font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+  .file{display:inline-flex;justify-content:center;padding:9px 12px;border:1px dashed var(--line2);color:var(--text);font-family:var(--mono);font-size:11px;cursor:pointer}
+  .file:hover{border-color:var(--accent);color:var(--strong)}
+  .check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer}
+  .check input{accent-color:var(--accent)}
+  .range{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:10px;color:var(--muted)}
+  .range input{flex:1;accent-color:var(--accent)}
+  .list{display:flex;flex-direction:column;gap:4px;min-height:40px}
+  .item{display:grid;grid-template-columns:1fr auto 24px;gap:6px;align-items:center;padding:6px;border:1px solid var(--line);background:var(--elev);cursor:pointer}
+  .item.on{border-color:var(--accent);background:var(--surface)}
+  .item input{min-width:0;background:transparent;border:0;color:var(--strong);font-family:var(--mono);font-size:11px;outline:none}
+  .item span{font-family:var(--mono);font-size:9px;color:var(--muted)}
+  .item button{background:transparent;border:0;color:var(--muted);font-size:16px;cursor:pointer;line-height:1}
+  .item button:hover{color:var(--danger)}
+  .empty{font-family:var(--mono);font-size:10px;color:var(--muted);padding:8px 0}
+  .go{padding:11px 12px;border:1px solid var(--strong);background:var(--strong);color:var(--bg);font-family:var(--mono);font-size:11px;cursor:pointer}
+  .go:disabled{opacity:.3;cursor:not-allowed}
+  .help{font-family:var(--mono);font-size:10px;line-height:1.7;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+  .help b{color:var(--text);font-weight:400}
+  @media (max-width:800px){.app{grid-template-columns:1fr;grid-template-rows:1fr auto}.panel{border-left:0;border-top:1px solid var(--line);max-height:45dvh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Cutter</h1>
+    <span class="tag">части персонажа</span>
+    <span class="status" id="status">нет картинки</span>
+  </header>
+
+  <section class="stage" id="stage">
+    <canvas id="view"></canvas>
+    <div id="drop">
+      <b>Перетащи лист</b>
+      <div>PNG или JPG с ровным зелёным фоном</div>
+      <small>или нажми, чтобы выбрать файл</small>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div>
+      <div class="label">Картинка</div>
+      <label class="file">Выбрать файл<input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden /></label>
+    </div>
+
+    <div>
+      <div class="label">Экспорт</div>
+      <label class="check"><input id="key" type="checkbox" checked /> убрать зелёный фон</label>
+      <div class="range">
+        <span>допуск</span>
+        <input id="tol" type="range" min="0" max="120" value="42" />
+        <span id="tolVal">42</span>
+      </div>
+      <label class="check"><input id="trim" type="checkbox" checked /> обрезать прозрачные края</label>
+    </div>
+
+    <div>
+      <div class="label">Области <span id="count">0</span></div>
+      <div class="list" id="list"><div class="empty">нарисуй квадрат на картинке</div></div>
+    </div>
+
+    <button class="go" id="export" disabled>Скачать ZIP</button>
+
+    <div class="help">
+      <b>Мышь:</b> тяни — новый квадрат.<br />
+      <b>Клик:</b> выбрать. Тяни внутри — двигать.<br />
+      <b>Углы:</b> тяни за маркер — размер.<br />
+      <b>Delete:</b> удалить. <b>Esc:</b> снять выбор.<br />
+      Имя области = имя PNG в ZIP.
+    </div>
+    <datalist id="presets">
+      <option>head</option><option>neck</option><option>ear_l</option><option>ear_r</option>
+      <option>hair_back</option><option>hair_front</option><option>hair_side_l</option><option>hair_side_r</option><option>hair_strand</option>
+      <option>eye_white_l</option><option>eye_white_r</option><option>iris_l</option><option>iris_r</option><option>pupil_l</option><option>pupil_r</option>
+      <option>brow_l</option><option>brow_r</option>
+      <option>mouth_closed</option><option>mouth_a</option><option>mouth_i</option><option>mouth_u</option>
+      <option>earring_l</option><option>earring_r</option><option>accessory</option>
+    </datalist>
+  </aside>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('view');
+  const ctx = canvas.getContext('2d');
+  const stage = document.getElementById('stage');
+  const drop = document.getElementById('drop');
+  const fileInput = document.getElementById('file');
+  const listEl = document.getElementById('list');
+  const countEl = document.getElementById('count');
+  const statusEl = document.getElementById('status');
+  const exportBtn = document.getElementById('export');
+  const keyEl = document.getElementById('key');
+  const tolEl = document.getElementById('tol');
+  const tolVal = document.getElementById('tolVal');
+  const trimEl = document.getElementById('trim');
+
+  let image = null;
+  let imageName = '';
+  let boxes = [];
+  let selectedId = null;
+  let drag = null;
+
+  const PRESET_NAMES = ['head','neck','ear_l','ear_r','hair_back','hair_front','hair_side_l','hair_side_r','hair_strand','eye_white_l','eye_white_r','iris_l','iris_r','pupil_l','pupil_r','brow_l','brow_r','mouth_closed','mouth_a','mouth_i','mouth_u','earring_l','earring_r','accessory'];
+
+  function status(text) { statusEl.textContent = text; }
+  function setCount() { countEl.textContent = String(boxes.length); exportBtn.disabled = !image || boxes.length === 0; }
+
+  function newId() {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return `id_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  }
+
+  async function loadFile(file) {
+    if (!file) return;
+    try {
+      const bitmap = await createImageBitmap(file);
+      image = bitmap;
+      imageName = file.name;
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.style.display = 'block';
+      drop.style.display = 'none';
+      boxes = [];
+      selectedId = null;
+      status(`${file.name} · ${bitmap.width}×${bitmap.height}`);
+      draw();
+      renderList();
+      setCount();
+    } catch (error) {
+      status('не удалось открыть файл');
+      console.error(error);
+    }
+  }
+
+  fileInput.addEventListener('change', () => loadFile(fileInput.files[0]));
+
+  ['dragenter','dragover'].forEach((name) => stage.addEventListener(name, (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }));
+  stage.addEventListener('drop', (event) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file) loadFile(file);
+  });
+  document.getElementById('drop').addEventListener('click', () => fileInput.click());
+
+  function point(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * canvas.width / rect.width,
+      y: (event.clientY - rect.top) * canvas.height / rect.height,
+    };
+  }
+
+  function scaleFactor() {
+    const rect = canvas.getBoundingClientRect();
+    return rect.width ? canvas.width / rect.width : 1;
+  }
+
+  function clampBox(box) {
+    box.w = Math.max(1, box.w);
+    box.h = Math.max(1, box.h);
+    box.x = Math.max(0, Math.min(box.x, canvas.width - 1));
+    box.y = Math.max(0, Math.min(box.y, canvas.height - 1));
+    box.w = Math.min(box.w, canvas.width - box.x);
+    box.h = Math.min(box.h, canvas.height - box.y);
+    return box;
+  }
+
+  function handles(box) {
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    return [
+      { id: 'nw', x: box.x, y: box.y },
+      { id: 'n', x: cx, y: box.y },
+      { id: 'ne', x: box.x + box.w, y: box.y },
+      { id: 'e', x: box.x + box.w, y: cy },
+      { id: 'se', x: box.x + box.w, y: box.y + box.h },
+      { id: 's', x: cx, y: box.y + box.h },
+      { id: 'sw', x: box.x, y: box.y + box.h },
+      { id: 'w', x: box.x, y: cy },
+    ];
+  }
+
+  function hitHandle(box, x, y) {
+    const radius = 7 * scaleFactor();
+    for (const handle of handles(box)) {
+      if (Math.abs(handle.x - x) <= radius && Math.abs(handle.y - y) <= radius) return handle.id;
+    }
+    return null;
+  }
+
+  function inside(box, x, y) {
+    return x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.h;
+  }
+
+  function draw() {
+    if (!image) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0);
+
+    const scale = scaleFactor();
+    const handleSize = Math.max(4, 5 * scale);
+
+    for (const box of boxes) {
+      const selected = box.id === selectedId;
+      ctx.strokeStyle = selected ? '#f1f1f7' : 'rgba(241,241,247,0.55)';
+      ctx.lineWidth = selected ? 2 * scale : 1 * scale;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+      ctx.font = `${Math.max(10, 11 * scale)}px ui-monospace, monospace`;
+      const label = box.name || 'part';
+      const width = ctx.measureText(label).width + 8 * scale;
+      const height = Math.max(14, 16 * scale);
+      const labelY = Math.max(0, box.y - height);
+      ctx.fillStyle = selected ? 'rgba(154,143,184,0.9)' : 'rgba(10,10,14,0.75)';
+      ctx.fillRect(box.x, labelY, width, height);
+      ctx.fillStyle = selected ? '#08080c' : '#f1f1f7';
+      ctx.fillText(label, box.x + 4 * scale, labelY + height * 0.72);
+
+      if (selected) {
+        ctx.fillStyle = '#f1f1f7';
+        ctx.strokeStyle = '#08080c';
+        ctx.lineWidth = 1 * scale;
+        for (const handle of handles(box)) {
+          ctx.fillRect(handle.x - handleSize / 2, handle.y - handleSize / 2, handleSize, handleSize);
+          ctx.strokeRect(handle.x - handleSize / 2, handle.y - handleSize / 2, handleSize, handleSize);
+        }
+      }
+    }
+  }
+
+  function renderList() {
+    listEl.innerHTML = '';
+    if (!boxes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'нарисуй квадрат на картинке';
+      listEl.append(empty);
+      setCount();
+      return;
+    }
+
+    for (const box of boxes) {
+      const row = document.createElement('div');
+      row.className = 'item' + (box.id === selectedId ? ' on' : '');
+
+      const name = document.createElement('input');
+      name.value = box.name;
+      name.setAttribute('list', 'presets');
+      name.addEventListener('input', () => { box.name = name.value; draw(); });
+      name.addEventListener('click', (event) => event.stopPropagation());
+
+      const meta = document.createElement('span');
+      meta.textContent = `${Math.round(box.w)}×${Math.round(box.h)}`;
+
+      const remove = document.createElement('button');
+      remove.textContent = '×';
+      remove.title = 'удалить';
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        boxes = boxes.filter((item) => item.id !== box.id);
+        if (selectedId === box.id) selectedId = null;
+        draw();
+        renderList();
+      });
+
+      row.addEventListener('click', () => {
+        selectedId = box.id;
+        draw();
+        renderList();
+      });
+
+      row.append(name, meta, remove);
+      listEl.append(row);
+    }
+    setCount();
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!image) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    const p = point(event);
+
+    const selected = boxes.find((box) => box.id === selectedId);
+    if (selected) {
+      const handle = hitHandle(selected, p.x, p.y);
+      if (handle) {
+        drag = { mode: 'resize', id: selected.id, handle, start: p, orig: { ...selected } };
+        return;
+      }
+    }
+
+    const hit = [...boxes].reverse().find((box) => inside(box, p.x, p.y));
+    if (hit) {
+      selectedId = hit.id;
+      drag = { mode: 'move', id: hit.id, start: p, orig: { ...hit } };
+      draw();
+      renderList();
+      return;
+    }
+
+    const id = newId();
+    const box = { id, name: nextName(), x: p.x, y: p.y, w: 1, h: 1 };
+    boxes.push(box);
+    selectedId = id;
+    drag = { mode: 'new', id, start: p };
+    draw();
+    renderList();
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const p = point(event);
+    const box = boxes.find((item) => item.id === drag.id);
+    if (!box) return;
+
+    if (drag.mode === 'new') {
+      box.x = Math.min(drag.start.x, p.x);
+      box.y = Math.min(drag.start.y, p.y);
+      box.w = Math.abs(p.x - drag.start.x);
+      box.h = Math.abs(p.y - drag.start.y);
+    } else if (drag.mode === 'move') {
+      box.x = drag.orig.x + (p.x - drag.start.x);
+      box.y = drag.orig.y + (p.y - drag.start.y);
+    } else if (drag.mode === 'resize') {
+      const { orig, handle } = drag;
+      let x = orig.x;
+      let y = orig.y;
+      let w = orig.w;
+      let h = orig.h;
+
+      if (handle.includes('w')) { x = p.x; w = orig.x + orig.w - p.x; }
+      if (handle.includes('e')) { w = p.x - orig.x; }
+      if (handle.includes('n')) { y = p.y; h = orig.y + orig.h - p.y; }
+      if (handle.includes('s')) { h = p.y - orig.y; }
+
+      if (w < 0) { x += w; w = -w; }
+      if (h < 0) { y += h; h = -h; }
+      box.x = x; box.y = y; box.w = w; box.h = h;
+    }
+
+    clampBox(box);
+    draw();
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    if (!drag) return;
+    const box = boxes.find((item) => item.id === drag.id);
+    if (box && (box.w < 4 || box.h < 4)) {
+      boxes = boxes.filter((item) => item.id !== box.id);
+      if (selectedId === box.id) selectedId = null;
+    } else if (box) {
+      clampBox(box);
+    }
+    drag = null;
+    draw();
+    renderList();
+  });
+
+  canvas.addEventListener('pointercancel', () => { drag = null; });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement) return;
+    if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+      event.preventDefault();
+      boxes = boxes.filter((box) => box.id !== selectedId);
+      selectedId = null;
+      draw();
+      renderList();
+    }
+    if (event.key === 'Escape') {
+      selectedId = null;
+      draw();
+      renderList();
+    }
+  });
+
+  function nextName() {
+    return `part_${boxes.length + 1}`;
+  }
+
+  function sanitize(name) {
+    const clean = String(name).toLowerCase().trim()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return clean || 'part';
+  }
+
+  function uniqueName(name, used) {
+    let candidate = name;
+    let index = 2;
+    while (used.has(candidate)) candidate = `${name}_${index++}`;
+    used.add(candidate);
+    return candidate;
+  }
+
+  function keyGreen(data, tolerance) {
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const delta = g - Math.max(r, b);
+
+      if (delta > tolerance) {
+        data[i + 3] = 0;
+      } else if (delta > tolerance - 34) {
+        const alpha = Math.round(255 * (tolerance - delta) / 34);
+        data[i + 3] = Math.min(data[i + 3], Math.max(0, alpha));
+        data[i + 1] = Math.max(r, b);
+      }
+    }
+  }
+
+  function trimCanvas(source) {
+    const w = source.width;
+    const h = source.height;
+    const data = source.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (data[(y * w + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < 0) return source;
+
+    const pad = 1;
+    minX = Math.max(0, minX - pad);
+    minY = Math.max(0, minY - pad);
+    maxX = Math.min(w - 1, maxX + pad);
+    maxY = Math.min(h - 1, maxY + pad);
+
+    const out = document.createElement('canvas');
+    out.width = maxX - minX + 1;
+    out.height = maxY - minY + 1;
+    out.getContext('2d').drawImage(source, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function toBlob(canvasElement) {
+    return new Promise((resolve, reject) => {
+      canvasElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error('toBlob failed')), 'image/png');
+    });
+  }
+
+  const crcTable = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i += 1) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function makeZip(files) {
+    const encoder = new TextEncoder();
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+
+    const now = new Date();
+    const time = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xffff;
+    const date = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
+
+    const u16 = (n) => [n & 0xff, (n >>> 8) & 0xff];
+    const u32 = (n) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+
+    for (const file of files) {
+      const name = encoder.encode(file.name);
+      const data = file.data;
+      const crc = crc32(data);
+
+      const local = new Uint8Array([
+        0x50, 0x4b, 0x03, 0x04,
+        ...u16(20), ...u16(0x0800), ...u16(0),
+        ...u16(time), ...u16(date),
+        ...u32(crc), ...u32(data.length), ...u32(data.length),
+        ...u16(name.length), ...u16(0),
+        ...name,
+      ]);
+
+      chunks.push(local, data);
+
+      central.push(new Uint8Array([
+        0x50, 0x4b, 0x01, 0x02,
+        ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0),
+        ...u16(time), ...u16(date),
+        ...u32(crc), ...u32(data.length), ...u32(data.length),
+        ...u16(name.length), ...u16(0), ...u16(0),
+        ...u16(0), ...u16(0), ...u32(0), ...u32(offset),
+        ...name,
+      ]));
+
+      offset += local.length + data.length;
+    }
+
+    let centralSize = 0;
+    for (const entry of central) {
+      chunks.push(entry);
+      centralSize += entry.length;
+    }
+
+    chunks.push(new Uint8Array([
+      0x50, 0x4b, 0x05, 0x06,
+      ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length),
+      ...u32(centralSize), ...u32(offset), ...u16(0),
+    ]));
+
+    return new Blob(chunks, { type: 'application/zip' });
+  }
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function exportZip() {
+    if (!image || !boxes.length) return;
+    exportBtn.disabled = true;
+    status('готовлю PNG…');
+
+    const files = [];
+    const used = new Set();
+    const tolerance = Number(tolEl.value);
+    const keying = keyEl.checked;
+    const trimming = trimEl.checked;
+
+    for (const box of boxes) {
+      const x = Math.round(box.x);
+      const y = Math.round(box.y);
+      const w = Math.round(box.w);
+      const h = Math.round(box.h);
+      if (w < 1 || h < 1) continue;
+
+      const part = document.createElement('canvas');
+      part.width = w;
+      part.height = h;
+      const partCtx = part.getContext('2d', { willReadFrequently: true });
+      partCtx.drawImage(image, x, y, w, h, 0, 0, w, h);
+
+      if (keying) {
+        const data = partCtx.getImageData(0, 0, w, h);
+        keyGreen(data.data, tolerance);
+        partCtx.putImageData(data, 0, 0);
+      }
+
+      const out = trimming ? trimCanvas(part) : part;
+      const blob = await toBlob(out);
+      const name = uniqueName(sanitize(box.name), used) + '.png';
+      files.push({ name, data: new Uint8Array(await blob.arrayBuffer()) });
+    }
+
+    files.push({
+      name: 'manifest.json',
+      data: new TextEncoder().encode(JSON.stringify({
+        source: imageName,
+        keyed: keying,
+        tolerance,
+        trimmed: trimming,
+        boxes: boxes.map((box) => ({
+          name: box.name,
+          x: Math.round(box.x),
+          y: Math.round(box.y),
+          w: Math.round(box.w),
+          h: Math.round(box.h),
+        })),
+      }, null, 2)),
+    });
+
+    download(makeZip(files), 'parts.zip');
+    status(`готово: ${files.length} файлов`);
+    exportBtn.disabled = false;
+  }
+
+  exportBtn.addEventListener('click', () => { exportZip().catch((error) => { console.error(error); status('ошибка экспорта'); exportBtn.disabled = false; }); });
+  tolEl.addEventListener('input', () => { tolVal.textContent = tolEl.value; });
+
+  // Test hook for automation. Harmless in normal use.
+  window.coraxCutter = {
+    addBox(name, x, y, w, h) {
+      const box = { id: newId(), name, x, y, w, h };
+      boxes.push(box);
+      selectedId = box.id;
+      draw();
+      renderList();
+      return box.id;
+    },
+    exportZip,
+    get boxes() { return boxes; },
+  };
+})();
+</script>
+</body>
+</html>

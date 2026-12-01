@@ -75,6 +75,82 @@ export async function getSessionMessages(id: string): Promise<StoredMessage[]> {
   return (data.messages ?? []) as StoredMessage[];
 }
 
+export type AgentEvent =
+  | { type: 'tool_call'; tool: string; args: unknown }
+  | { type: 'tool_result'; tool: string; ok: boolean; result: string }
+  | { type: 'approval_required'; id: string; tool: string; args: unknown }
+  | { type: 'answer'; text: string; steps?: unknown[] }
+  | { type: 'error'; message: string };
+
+export async function runAgent(
+  params: {
+    task: string;
+    sessionId?: string;
+    cwd?: string;
+    allowWrites: boolean;
+    signal: AbortSignal;
+  },
+  onEvent: (event: AgentEvent) => void,
+): Promise<void> {
+  const response = await fetch(`${BASE}/agent/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      task: params.task,
+      session_id: params.sessionId,
+      cwd: params.cwd,
+      allow_writes: params.allowWrites,
+    }),
+    signal: params.signal,
+  });
+
+  if (!response.ok || !response.body) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`agent ${response.status}: ${text.slice(0, 300)}`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      for (const line of block.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        if (payload === '[DONE]') return;
+        try {
+          onEvent(JSON.parse(payload) as AgentEvent);
+        } catch {
+          // ignore malformed event
+        }
+      }
+
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+}
+
+export async function approveAgent(id: string, allow: boolean): Promise<boolean> {
+  const response = await fetch(`${BASE}/agent/approve/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ allow }),
+  });
+  if (!response.ok) return false;
+  const data = await response.json();
+  return Boolean(data.ok);
+}
+
 export async function getPersonas(): Promise<PersonasResponse> {
   const response = await fetch(`${BASE}/admin/personas`);
   if (!response.ok) throw new Error(`personas: ${response.status}`);

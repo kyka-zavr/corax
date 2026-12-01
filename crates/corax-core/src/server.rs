@@ -218,6 +218,11 @@ async fn agent_run(
         {
             tracing::warn!("cannot save agent task: {err}");
         }
+
+        let title = title_from(&task);
+        if !title.is_empty() {
+            let _ = state.store.autotitle(session_id, &title);
+        }
     }
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<AgentEvent>(128);
@@ -321,6 +326,15 @@ fn nanos() -> u128 {
         .as_nanos()
 }
 
+fn title_from(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(60)
+        .collect()
+}
+
 async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {    let requested = body
         .get("model")
         .and_then(Value::as_str)
@@ -362,13 +376,7 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
                 tracing::warn!("cannot save user message: {err}");
             }
 
-            let title: String = content
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(60)
-                .collect();
+            let title = title_from(content);
             if !title.is_empty() {
                 let _ = state.store.autotitle(session_id, &title);
             }

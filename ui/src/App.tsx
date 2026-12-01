@@ -1,24 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  approveAgent,
   checkHealth,
   createSession,
   getModels,
   getPersonas,
   getSessionMessages,
   listSessions,
+  runAgent,
   streamChat,
   type PersonaCard,
   type Profile,
   type Session,
 } from './api';
 
+type ToolState = {
+  name: string;
+  args: string;
+  result?: string;
+  ok?: boolean;
+};
+
+type ApprovalState = {
+  id: string;
+  tool: string;
+  args: string;
+  status: 'pending' | 'allowed' | 'denied';
+};
+
 type Msg = {
   id: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'tool' | 'approval';
   content: string;
   reasoning?: string;
   streaming?: boolean;
   error?: string;
+  tool?: ToolState;
+  approval?: ApprovalState;
 };
 
 const SUGGESTIONS = [
@@ -59,6 +77,9 @@ export default function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [profile, setProfile] = useState('corax/chat');
+  const [mode, setMode] = useState<'chat' | 'agent'>('chat');
+  const [cwd, setCwd] = useState('C:\\C-Projects');
+  const [allowWrites, setAllowWrites] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,6 +90,7 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const stickRef = useRef(true);
+  const pendingToolsRef = useRef<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -164,6 +186,11 @@ export default function App() {
     const content = (text ?? input).trim();
     if (!content || busy) return;
 
+    if (mode === 'agent') {
+      await sendAgent(content);
+      return;
+    }
+
     let activeSession = sessionId;
     if (!activeSession) {
       try {
@@ -198,7 +225,12 @@ export default function App() {
         {
           model: profile,
           sessionId: activeSession ?? undefined,
-          messages: history.map((message) => ({ role: message.role, content: message.content })),
+          messages: history
+            .filter((message) => message.role === 'user' || message.role === 'assistant')
+            .map((message) => ({
+              role: message.role as 'user' | 'assistant',
+              content: message.content,
+            })),
           signal: controller.signal,
         },
         {
@@ -254,8 +286,160 @@ export default function App() {
     abortRef.current?.abort();
   }
 
+  async function sendAgent(content: string) {
+    let activeSession = sessionId;
+    if (!activeSession) {
+      try {
+        const created = await createSession('Новый разговор');
+        activeSession = created.id;
+        setSessionId(created.id);
+        setSessions((current) => [created, ...current]);
+      } catch {
+        // keep going without persistence
+      }
+    }
+
+    setInput('');
+    stickRef.current = true;
+    pendingToolsRef.current = [];
+
+    const user: Msg = { id: crypto.randomUUID(), role: 'user', content };
+    setMessages((current) => [...current, user]);
+
+    setBusy(true);
+    setElapsed(null);
+
+    const started = performance.now();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const assistantId = crypto.randomUUID();
+    let answered = false;
+    let stopped = false;
+
+    try {
+      await runAgent(
+        {
+          task: content,
+          sessionId: activeSession ?? undefined,
+          cwd,
+          allowWrites,
+          signal: controller.signal,
+        },
+        (event) => {
+          if (event.type === 'tool_call') {
+            const id = crypto.randomUUID();
+            pendingToolsRef.current.push(id);
+            setMessages((current) => [
+              ...current,
+              {
+                id,
+                role: 'tool',
+                content: '',
+                tool: {
+                  name: event.tool,
+                  args: JSON.stringify(event.args, null, 2),
+                },
+              },
+            ]);
+          } else if (event.type === 'tool_result') {
+            const toolId = pendingToolsRef.current.shift();
+            if (toolId) {
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === toolId && message.tool
+                    ? {
+                        ...message,
+                        tool: {
+                          ...message.tool,
+                          result: event.result,
+                          ok: event.ok,
+                        },
+                      }
+                    : message,
+                ),
+              );
+            }
+          } else if (event.type === 'approval_required') {
+            setMessages((current) => [
+              ...current,
+              {
+                id: crypto.randomUUID(),
+                role: 'approval',
+                content: '',
+                approval: {
+                  id: event.id,
+                  tool: event.tool,
+                  args: JSON.stringify(event.args, null, 2),
+                  status: 'pending',
+                },
+              },
+            ]);
+          } else if (event.type === 'answer') {
+            answered = true;
+            setMessages((current) => [
+              ...current,
+              { id: assistantId, role: 'assistant', content: event.text },
+            ]);
+          } else if (event.type === 'error') {
+            answered = true;
+            setMessages((current) => [
+              ...current,
+              { id: assistantId, role: 'assistant', content: '', error: event.message },
+            ]);
+          }
+        },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/abort/i.test(message)) {
+        stopped = true;
+      } else {
+        answered = true;
+        setMessages((current) => [
+          ...current,
+          { id: assistantId, role: 'assistant', content: '', error: message },
+        ]);
+      }
+    } finally {
+      if (!answered && !stopped) {
+        setMessages((current) => [
+          ...current,
+          {
+            id: assistantId,
+            role: 'assistant',
+            content: '',
+            error: 'агент завершился без ответа',
+          },
+        ]);
+      }
+      setBusy(false);
+      setElapsed(Math.round(performance.now() - started));
+      abortRef.current = null;
+      listSessions().then(setSessions).catch(() => {});
+    }
+  }
+
+  async function decide(id: string, allow: boolean) {
+    const ok = await approveAgent(id, allow).catch(() => false);
+    setMessages((current) =>
+      current.map((message) =>
+        message.approval?.id === id
+          ? {
+              ...message,
+              approval: {
+                ...message.approval,
+                status: allow && ok ? 'allowed' : 'denied',
+              },
+            }
+          : message,
+      ),
+    );
+  }
+
   async function openSession(id: string) {
     abortRef.current?.abort();
+    pendingToolsRef.current = [];
     setSessionId(id);
     setElapsed(null);
     setInput('');
@@ -398,6 +582,14 @@ export default function App() {
             <span className="sep">/</span>
             <span>{profile.replace('corax/', '')}</span>
           </div>
+          <div className="mode-switch">
+            <button className={mode === 'chat' ? 'on' : ''} onClick={() => setMode('chat')}>
+              Чат
+            </button>
+            <button className={mode === 'agent' ? 'on' : ''} onClick={() => setMode('agent')}>
+              Агент
+            </button>
+          </div>
           <button className="ghost" onClick={() => void newSession()}>
             Новый
           </button>
@@ -423,36 +615,126 @@ export default function App() {
             </div>
           ) : (
             <div className="thread">
-              {messages.map((message) => (
-                <article key={message.id} className="msg" data-role={message.role}>
-                  <div className="msg-label">
-                    {message.role === 'assistant' ? 'Lenore' : 'ты'}
-                  </div>
-                  <div className="msg-main">
-                    {message.reasoning && (
-                      <details className="reasoning">
-                        <summary>размышления</summary>
-                        <pre>{message.reasoning}</pre>
-                      </details>
-                    )}
-                    <div className="msg-body">
-                      <Formatted text={message.content} />
-                      {message.streaming && <span className="caret" />}
+              {messages.map((message) => {
+                const label =
+                  message.role === 'assistant'
+                    ? personaName
+                    : message.role === 'user'
+                      ? 'ты'
+                      : message.role === 'tool'
+                        ? 'tool'
+                        : 'ask';
+
+                return (
+                  <article key={message.id} className="msg" data-role={message.role}>
+                    <div className="msg-label">{label}</div>
+                    <div className="msg-main">
+                      {message.role === 'tool' && message.tool ? (
+                        <div className="tool-card">
+                          <div className="tool-head">
+                            <span className="tool-name">{message.tool.name}</span>
+                            <span
+                              className={`tool-status ${
+                                message.tool.ok === undefined
+                                  ? 'running'
+                                  : message.tool.ok
+                                    ? 'ok'
+                                    : 'err'
+                              }`}
+                            >
+                              {message.tool.ok === undefined
+                                ? 'running'
+                                : message.tool.ok
+                                  ? 'ok'
+                                  : 'error'}
+                            </span>
+                          </div>
+                          <pre className="tool-args">{message.tool.args}</pre>
+                          {message.tool.result && (
+                            <pre className={`tool-result ${message.tool.ok ? 'ok' : 'err'}`}>
+                              {message.tool.result}
+                            </pre>
+                          )}
+                        </div>
+                      ) : message.role === 'approval' && message.approval ? (
+                        <div className="approval-card">
+                          <div className="tool-head">
+                            <span className="tool-name">{message.approval.tool}</span>
+                            <span className="tool-status pending">approval</span>
+                          </div>
+                          <pre className="tool-args">{message.approval.args}</pre>
+                          {message.approval.status === 'pending' ? (
+                            <div className="approval-actions">
+                              <button
+                                className="btn primary"
+                                onClick={() => void decide(message.approval!.id, true)}
+                              >
+                                Разрешить
+                              </button>
+                              <button
+                                className="btn danger"
+                                onClick={() => void decide(message.approval!.id, false)}
+                              >
+                                Отклонить
+                              </button>
+                            </div>
+                          ) : (
+                            <div className={`approval-result ${message.approval.status}`}>
+                              {message.approval.status === 'allowed' ? 'разрешено' : 'отклонено'}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {message.reasoning && (
+                            <details className="reasoning">
+                              <summary>размышления</summary>
+                              <pre>{message.reasoning}</pre>
+                            </details>
+                          )}
+                          <div className="msg-body">
+                            <Formatted text={message.content} />
+                            {message.streaming && <span className="caret" />}
+                          </div>
+                          {message.error && <div className="msg-error">{message.error}</div>}
+                        </>
+                      )}
                     </div>
-                    {message.error && <div className="msg-error">{message.error}</div>}
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
+              {busy && mode === 'agent' && <div className="agent-working">работаю…</div>}
             </div>
           )}
         </div>
 
         <footer className="composer">
+          {mode === 'agent' && (
+            <div className="agent-bar">
+              <label className="agent-field">
+                <span>папка</span>
+                <input
+                  value={cwd}
+                  onChange={(event) => setCwd(event.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="agent-check">
+                <input
+                  type="checkbox"
+                  checked={allowWrites}
+                  onChange={(event) => setAllowWrites(event.target.checked)}
+                />
+                изменения
+              </label>
+              {!allowWrites && <span className="agent-note">только чтение</span>}
+            </div>
+          )}
           <div className="composer-inner">
             <textarea
               ref={taRef}
               value={input}
-              placeholder="Скажи что-нибудь…"
+              placeholder={mode === 'agent' ? 'Задача для агента…' : 'Скажи что-нибудь…'}
               rows={1}
               onChange={(event) => {
                 setInput(event.target.value);

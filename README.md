@@ -29,6 +29,8 @@ ComfyUI для медиа.
 
 ![История после перезагрузки](docs/assets/ui-restored.png)
 
+![Агент: подтверждение](docs/assets/ui-agent.png)
+
 ![Чат](docs/assets/ui-empty.png)
 
 ![Ответ](docs/assets/ui-answer.png)

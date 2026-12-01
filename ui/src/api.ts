@@ -1,0 +1,95 @@
+export type Profile = {
+  id: string;
+  description?: string;
+  context_length?: number;
+  owned_by?: string;
+};
+
+export type ChatMessage = {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+};
+
+type Handlers = {
+  onToken: (text: string) => void;
+  onReasoning: (text: string) => void;
+  onDone: () => void;
+  onError: (message: string) => void;
+};
+
+export async function getModels(): Promise<Profile[]> {
+  const response = await fetch('/v1/models');
+  if (!response.ok) throw new Error(`models: ${response.status}`);
+  const data = await response.json();
+  return (data.data ?? []) as Profile[];
+}
+
+export async function checkHealth(): Promise<boolean> {
+  try {
+    const response = await fetch('/health');
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function streamChat(
+  params: { model: string; messages: ChatMessage[]; signal: AbortSignal },
+  handlers: Handlers,
+): Promise<void> {
+  const response = await fetch('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: params.model,
+      messages: params.messages,
+      stream: true,
+      max_tokens: 4096,
+    }),
+    signal: params.signal,
+  });
+
+  if (!response.ok || !response.body) {
+    const text = await response.text().catch(() => '');
+    handlers.onError(`gateway ${response.status}: ${text.slice(0, 300)}`);
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      for (const line of block.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        if (payload === '[DONE]') {
+          handlers.onDone();
+          return;
+        }
+        try {
+          const json = JSON.parse(payload);
+          const delta = json.choices?.[0]?.delta;
+          if (delta?.reasoning_content) handlers.onReasoning(delta.reasoning_content);
+          if (delta?.content) handlers.onToken(delta.content);
+        } catch {
+          // ignore keep-alive and malformed chunks
+        }
+      }
+
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+
+  handlers.onDone();
+}

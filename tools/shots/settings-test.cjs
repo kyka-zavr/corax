@@ -5,6 +5,24 @@ const path = require('path');
 const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 
+const SHOTS = [
+  'settings-general',
+  'settings-providers',
+  'settings-models',
+  'settings-local',
+  'settings-persona',
+  'settings-voice',
+  'settings-avatar',
+  'settings-proactivity',
+  'settings-extensions',
+  'settings-memory',
+  'settings-appearance',
+  'settings-data',
+  'settings-keys',
+  'settings-updates',
+  'settings-about',
+];
+
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   const page = await browser.newPage({
@@ -23,38 +41,55 @@ fs.mkdirSync(OUT, { recursive: true });
 
   await page.click('button[title="Настройки"]');
   await page.waitForSelector('.settings-modal');
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(OUT, 'settings-general.png') });
+  await page.waitForTimeout(450);
+  const tabCount = await page.evaluate(
+    () => document.querySelectorAll('.settings-tab').length,
+  );
 
-  await page.click('.settings-dropdown .dropdown-trigger');
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(OUT, 'settings-access-menu.png') });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
-
-  const shots = [
-    'settings-models',
-    'settings-local',
-    'settings-persona',
-    'settings-appearance',
-    'settings-data',
-    'settings-keys',
-    'settings-about',
-  ];
-
-  for (let index = 1; index < shots.length + 1; index += 1) {
-    await page.locator('.settings-tab').nth(index).click();
-    await page.waitForTimeout(320);
-    await page.screenshot({ path: path.join(OUT, `${shots[index - 1]}.png`) });
+  for (let index = 0; index < SHOTS.length; index += 1) {
+    if (index > 0) {
+      await page.locator('.settings-tab').nth(index).click();
+      await page.waitForTimeout(280);
+    }
+    await page.screenshot({ path: path.join(OUT, `${SHOTS[index]}.png`) });
   }
 
-  // Close and reopen to prove the section resets and accent persists.
-  await page.click('.close-btn');
-  await page.waitForTimeout(300);
+  // Persist a non-default voice flag through the real settings endpoint.
+  await page.locator('.settings-tab').nth(5).click();
+  await page.waitForTimeout(250);
+  await page.locator('.toggle-row').first().click();
+  await page.click('.modal-actions .btn.primary');
+  await page.waitForTimeout(700);
+
+  const saved = await page.evaluate(async () => {
+    const response = await fetch('http://127.0.0.1:8787/settings');
+    return response.json();
+  });
+
   await page.click('button[title="Настройки"]');
   await page.waitForTimeout(350);
-  const first = await page.locator('.settings-tab').first().getAttribute('class');
-  console.log('reopened on general:', first.includes('on'));
+  await page.locator('.settings-tab').nth(5).click();
+  await page.waitForTimeout(250);
+  const reopened = await page
+    .locator('.toggle-row')
+    .first()
+    .getAttribute('aria-checked');
+
+  // Restore the default.
+  await page.locator('.toggle-row').first().click();
+  await page.click('.modal-actions .btn.primary');
+  await page.waitForTimeout(600);
+
+  console.log(
+    JSON.stringify({
+      savedVoiceEnabled: saved.voice?.enabled,
+      savedAvatarMode: saved.avatar?.mode,
+      savedLevel: saved.proactivity?.level,
+      savedRetention: saved.memory?.retention_days,
+      reopenedChecked: reopened,
+      tabCount,
+    }),
+  );
 
   await browser.close();
 })().catch((error) => {

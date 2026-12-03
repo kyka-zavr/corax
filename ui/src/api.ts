@@ -14,6 +14,7 @@ export type HealthInfo = {
   ok: boolean;
   version?: string;
   local_base?: string;
+  deepseek_ready?: boolean;
 };
 
 export type PersonaCard = {
@@ -48,10 +49,178 @@ export type ModelSettings = {
   default_profile: string;
 };
 
+export type VoiceSettings = {
+  enabled: boolean;
+  tts: string;
+  stt: string;
+  voice: string;
+  rate: number;
+  push_to_talk: boolean;
+  barge_in: boolean;
+  input_device: string;
+  output_device: string;
+};
+
+export type AvatarSettings = {
+  mode: string;
+  always_on_top: boolean;
+  scale: number;
+  opacity: number;
+  vts_url: string;
+  model: string;
+};
+
+export type ProactivitySettings = {
+  level: string;
+  quiet_from: string;
+  quiet_to: string;
+  channel_chat: boolean;
+  channel_tray: boolean;
+  channel_pet: boolean;
+  channel_voice: boolean;
+  topics_deny: string;
+};
+
+export type MemorySettings = {
+  retention_days: number;
+  autosave_facts: boolean;
+  private_mode: boolean;
+  nest_enabled: boolean;
+};
+
+export type DesktopSettings = {
+  autostart: boolean;
+  tray: boolean;
+  close_to_tray: boolean;
+  hotkey: string;
+  stop_hotkey: string;
+};
+
+export type ExtensionSettings = {
+  allow_scripts: boolean;
+  auto_update: boolean;
+  sandbox: boolean;
+  mcp_enabled: boolean;
+};
+
+export type UpdateSettings = {
+  channel: string;
+  check_on_start: boolean;
+  auto_install: boolean;
+};
+
 export type Settings = {
   agent: AgentSettings;
   models: ModelSettings;
+  voice: VoiceSettings;
+  avatar: AvatarSettings;
+  proactivity: ProactivitySettings;
+  memory: MemorySettings;
+  desktop: DesktopSettings;
+  extensions: ExtensionSettings;
+  updates: UpdateSettings;
 };
+
+export type SettingsExtras = Pick<
+  Settings,
+  | 'voice'
+  | 'avatar'
+  | 'proactivity'
+  | 'memory'
+  | 'desktop'
+  | 'extensions'
+  | 'updates'
+>;
+
+export const DEFAULT_SETTINGS: Settings = {
+  agent: {
+    cwd: 'C:\\C-Projects',
+    allow_writes: false,
+    auto_approve: false,
+    full_access: false,
+    max_steps: 12,
+  },
+  models: { default_profile: 'corax/chat' },
+  voice: {
+    enabled: false,
+    tts: 'silero',
+    stt: 'whisper-small',
+    voice: 'lenore',
+    rate: 1,
+    push_to_talk: true,
+    barge_in: true,
+    input_device: '',
+    output_device: '',
+  },
+  avatar: {
+    mode: 'live2d',
+    always_on_top: false,
+    scale: 1,
+    opacity: 1,
+    vts_url: 'http://127.0.0.1:8001',
+    model: '',
+  },
+  proactivity: {
+    level: 'talkative',
+    quiet_from: '23:00',
+    quiet_to: '08:00',
+    channel_chat: true,
+    channel_tray: true,
+    channel_pet: true,
+    channel_voice: true,
+    topics_deny: '',
+  },
+  memory: {
+    retention_days: 90,
+    autosave_facts: true,
+    private_mode: false,
+    nest_enabled: true,
+  },
+  desktop: {
+    autostart: false,
+    tray: true,
+    close_to_tray: true,
+    hotkey: 'Ctrl+Shift+Space',
+    stop_hotkey: 'Ctrl+Alt+Esc',
+  },
+  extensions: {
+    allow_scripts: false,
+    auto_update: true,
+    sandbox: true,
+    mcp_enabled: false,
+  },
+  updates: {
+    channel: 'stable',
+    check_on_start: true,
+    auto_install: false,
+  },
+};
+
+export function settingsExtras(settings: Settings): SettingsExtras {
+  return {
+    voice: settings.voice,
+    avatar: settings.avatar,
+    proactivity: settings.proactivity,
+    memory: settings.memory,
+    desktop: settings.desktop,
+    extensions: settings.extensions,
+    updates: settings.updates,
+  };
+}
+
+export function mergeExtras(
+  partial?: Partial<SettingsExtras> | null,
+): SettingsExtras {
+  return {
+    voice: { ...DEFAULT_SETTINGS.voice, ...partial?.voice },
+    avatar: { ...DEFAULT_SETTINGS.avatar, ...partial?.avatar },
+    proactivity: { ...DEFAULT_SETTINGS.proactivity, ...partial?.proactivity },
+    memory: { ...DEFAULT_SETTINGS.memory, ...partial?.memory },
+    desktop: { ...DEFAULT_SETTINGS.desktop, ...partial?.desktop },
+    extensions: { ...DEFAULT_SETTINGS.extensions, ...partial?.extensions },
+    updates: { ...DEFAULT_SETTINGS.updates, ...partial?.updates },
+  };
+}
 
 export async function getSettings(): Promise<Settings> {
   const response = await fetch(`${BASE}/settings`);

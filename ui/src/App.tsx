@@ -10,12 +10,14 @@ import {
   getSessionMessages,
   getSettings,
   listSessions,
+  mergeExtras,
   runAgent,
   saveSettings,
   streamChat,
   type PersonaCard,
   type Profile,
   type Session,
+  type SettingsExtras,
 } from './api';
 import { Dropdown } from './Dropdown';
 import { modelLabel } from './labels';
@@ -103,7 +105,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
   const [localBase, setLocalBase] = useState<string | undefined>();
+  const [deepseekReady, setDeepseekReady] = useState(false);
   const [version, setVersion] = useState<string | undefined>();
+  const [extras, setExtras] = useState<SettingsExtras>(() => mergeExtras());
   const [elapsed, setElapsed] = useState<number | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -148,6 +152,7 @@ export default function App() {
         setProfiles(list);
         setOnline(Boolean(health?.ok));
         setLocalBase(health?.local_base);
+        setDeepseekReady(Boolean(health?.deepseek_ready));
         setVersion(health?.version);
         setPersonas(registry.cards);
 
@@ -161,6 +166,7 @@ export default function App() {
                 ? 'auto'
                 : 'ask',
           );
+          setExtras(mergeExtras(saved));
         }
 
         const preferred = saved?.models.default_profile ?? profile;
@@ -562,6 +568,7 @@ export default function App() {
         max_steps: maxSteps,
       },
       models: { default_profile: profile },
+      ...extras,
     };
     await saveSettings(next).catch(() => false);
     setSettingsOpen(false);
@@ -929,7 +936,10 @@ export default function App() {
           sessions={sessions.length}
           online={Boolean(online)}
           localBase={localBase}
+          deepseekReady={deepseekReady}
           version={version}
+          extras={extras}
+          onExtrasChange={setExtras}
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettingsForm}
         />

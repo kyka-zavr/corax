@@ -27,6 +27,7 @@ use crate::{
 
 struct AppState {
     deepseek: OpenAiProvider,
+    deepseek_ready: bool,
     local: OpenAiProvider,
     local_base: String,
     personas: Registry,
@@ -63,6 +64,7 @@ pub async fn serve(config: Config) -> Result<()> {
             config.deepseek_base.clone(),
             config.deepseek_key.clone(),
         ),
+        deepseek_ready: config.deepseek_key.is_some(),
         local: OpenAiProvider::new("local", config.local_base.clone(), None),
         local_base: config.local_base.clone(),
         personas,
@@ -102,6 +104,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "service": "corax",
         "version": env!("CARGO_PKG_VERSION"),
         "local_base": state.local_base,
+        "deepseek_ready": state.deepseek_ready,
     }))
 }
 

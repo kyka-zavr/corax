@@ -8,7 +8,19 @@ import {
 import type { PersonaCard, Profile, SettingsExtras } from './api';
 import { Dropdown } from './Dropdown';
 import { modelLabel } from './labels';
-import { ACCENTS, applyAccent, saveAccent, savedAccent } from './theme';
+import {
+  ACCENTS,
+  applyAccent,
+  applyDensity,
+  applyMotion,
+  saveAccent,
+  saveDensity,
+  saveMotion,
+  savedAccent,
+  savedDensity,
+  savedMotion,
+  type Density,
+} from './theme';
 
 type AccessMode = 'ask' | 'auto' | 'full';
 
@@ -213,6 +225,8 @@ export function SettingsDialog({
 }: Props) {
   const [section, setSection] = useState<SectionId>('general');
   const [accent, setAccent] = useState(() => savedAccent() ?? ACCENTS[0].value);
+  const [motion, setMotion] = useState(() => savedMotion());
+  const [density, setDensity] = useState<Density>(() => savedDensity());
   const [saving, setSaving] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -241,6 +255,18 @@ export function SettingsDialog({
     setAccent(value);
     applyAccent(value);
     saveAccent(value);
+  }
+
+  function pickMotion(value: boolean) {
+    setMotion(value);
+    applyMotion(value);
+    saveMotion(value);
+  }
+
+  function pickDensity(value: Density) {
+    setDensity(value);
+    applyDensity(value);
+    saveDensity(value);
   }
 
   function updateGroup<K extends keyof SettingsExtras>(
@@ -1105,9 +1131,35 @@ export function SettingsDialog({
                     </button>
                   ))}
                 </div>
+                <div className="section-subhead">Движение и плотность</div>
+
+                <Toggle
+                  label="Плавные анимации"
+                  note="выключить, если нужна мгновенная реакция"
+                  checked={motion}
+                  onChange={pickMotion}
+                />
+
+                <div className="field">
+                  <span className="field-label">Плотность</span>
+                  <Dropdown
+                    className="settings-dropdown"
+                    value={density}
+                    onChange={(value) => pickDensity(value as Density)}
+                    options={[
+                      { value: 'normal', label: 'Обычная', note: 'как сейчас' },
+                      {
+                        value: 'compact',
+                        label: 'Компактная',
+                        note: 'меньше отступов',
+                      },
+                    ]}
+                  />
+                </div>
+
                 <p className="section-note">
-                  Акцент сохраняется локально и применяется сразу. Тема — только
-                  тёмная.
+                  Внешний вид хранится локально и применяется сразу. Тема —
+                  только тёмная.
                 </p>
               </Section>
             )}

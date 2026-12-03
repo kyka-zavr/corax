@@ -195,6 +195,22 @@ impl Store {
         Ok(())
     }
 
+    /// Drop untitled chats that never received a message. The UI no longer
+    /// persists empty conversations, so leftovers from older builds are safe
+    /// to remove on startup.
+    pub fn prune_empty_sessions(&self) -> Result<usize> {
+        let conn = self.conn.lock().expect("sqlite mutex");
+        let removed = conn.execute(
+            "DELETE FROM sessions
+             WHERE title = 'Новый разговор'
+               AND NOT EXISTS (
+                   SELECT 1 FROM messages WHERE messages.session_id = sessions.id
+               )",
+            [],
+        )?;
+        Ok(removed)
+    }
+
     /// Give a still-unnamed session a title from its first user message.
     pub fn autotitle(&self, session_id: &str, title: &str) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex");
@@ -299,6 +315,25 @@ mod tests {
 
         assert!(store.messages(&id, 10).unwrap().is_empty());
         assert!(!store.session_exists(&id).unwrap());
+    }
+
+    #[test]
+    fn prunes_only_untitled_empty_sessions() {
+        let store = Store::open_memory().unwrap();
+        let empty = store.create_session("Новый разговор", None, None).unwrap();
+        let used = store.create_session("Новый разговор", None, None).unwrap();
+        let named = store.create_session("План", None, None).unwrap();
+
+        store
+            .append_message(&used, "user", None, "hi", None)
+            .unwrap();
+
+        let removed = store.prune_empty_sessions().unwrap();
+
+        assert_eq!(removed, 1);
+        assert!(!store.session_exists(&empty).unwrap());
+        assert!(store.session_exists(&used).unwrap());
+        assert!(store.session_exists(&named).unwrap());
     }
 
     #[test]

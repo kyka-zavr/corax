@@ -22,7 +22,14 @@ import {
 import { Dropdown } from './Dropdown';
 import { modelLabel } from './labels';
 import { SettingsDialog } from './Settings';
-import { applyAccent, savedAccent } from './theme';
+import {
+  applyAccent,
+  applyDensity,
+  applyMotion,
+  savedAccent,
+  savedDensity,
+  savedMotion,
+} from './theme';
 
 type ToolState = {
   name: string;
@@ -81,6 +88,171 @@ function Formatted({ text }: { text: string }) {
   );
 }
 
+type MdBlock =
+  | { kind: 'p'; text: string }
+  | { kind: 'h'; level: number; text: string }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; items: string[] }
+  | { kind: 'quote'; text: string }
+  | { kind: 'code'; text: string };
+
+/** Block-level markdown without a dependency: fences, headings, lists, quotes. */
+function parseBlocks(source: string): MdBlock[] {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const blocks: MdBlock[] = [];
+  let paragraph: string[] = [];
+  let index = 0;
+
+  const flush = () => {
+    if (paragraph.length) {
+      blocks.push({ kind: 'p', text: paragraph.join('\n') });
+      paragraph = [];
+    }
+  };
+
+  while (index < lines.length) {
+    const line = lines[index];
+
+    if (line.trimStart().startsWith('```')) {
+      flush();
+      const code: string[] = [];
+      index += 1;
+      while (index < lines.length && !lines[index].trimStart().startsWith('```')) {
+        code.push(lines[index]);
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      blocks.push({ kind: 'code', text: code.join('\n') });
+      continue;
+    }
+
+    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      blocks.push({
+        kind: 'h',
+        level: heading[1].length,
+        text: heading[2],
+      });
+      index += 1;
+      continue;
+    }
+
+    if (/^>\s?/.test(line)) {
+      flush();
+      const quoted: string[] = [];
+      while (index < lines.length) {
+        const match = /^>\s?(.*)$/.exec(lines[index]);
+        if (!match) break;
+        quoted.push(match[1]);
+        index += 1;
+      }
+      blocks.push({ kind: 'quote', text: quoted.join('\n') });
+      continue;
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      flush();
+      const items: string[] = [];
+      while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
+        items.push(lines[index].replace(/^\s*[-*]\s+/, ''));
+        index += 1;
+      }
+      blocks.push({ kind: 'ul', items });
+      continue;
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      flush();
+      const items: string[] = [];
+      while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+        items.push(lines[index].replace(/^\s*\d+[.)]\s+/, ''));
+        index += 1;
+      }
+      blocks.push({ kind: 'ol', items });
+      continue;
+    }
+
+    if (!line.trim()) {
+      flush();
+      index += 1;
+      continue;
+    }
+
+    paragraph.push(line);
+    index += 1;
+  }
+
+  flush();
+  return blocks;
+}
+
+function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const blocks = parseBlocks(text);
+  return (
+    <div className="msg-body">
+      {blocks.map((block, blockIndex) => {
+        if (block.kind === 'code') {
+          return (
+            <pre key={blockIndex}>
+              <code>{block.text}</code>
+            </pre>
+          );
+        }
+        if (block.kind === 'h') {
+          if (block.level === 1) {
+            return (
+              <h3 key={blockIndex}>
+                <Formatted text={block.text} />
+              </h3>
+            );
+          }
+          return (
+            <h4 key={blockIndex}>
+              <Formatted text={block.text} />
+            </h4>
+          );
+        }
+        if (block.kind === 'ul') {
+          return (
+            <ul key={blockIndex}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  <Formatted text={item} />
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.kind === 'ol') {
+          return (
+            <ol key={blockIndex}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  <Formatted text={item} />
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        if (block.kind === 'quote') {
+          return (
+            <blockquote key={blockIndex}>
+              <Formatted text={block.text} />
+            </blockquote>
+          );
+        }
+        return (
+          <p key={blockIndex}>
+            <Formatted text={block.text} />
+          </p>
+        );
+      })}
+      {streaming && <span className="caret" />}
+    </div>
+  );
+}
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
@@ -109,6 +281,11 @@ export default function App() {
   const [version, setVersion] = useState<string | undefined>();
   const [extras, setExtras] = useState<SettingsExtras>(() => mergeExtras());
   const [elapsed, setElapsed] = useState<number | null>(null);
+  const [toast, setToast] = useState<{
+    id: number;
+    text: string;
+    error?: boolean;
+  } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -120,6 +297,13 @@ export default function App() {
   const bootStarted = useRef(performance.now());
   const autoScrollRef = useRef(false);
   const lastCountRef = useRef(0);
+  const toastTimer = useRef<number | null>(null);
+
+  function showToast(text: string, error = false) {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setToast({ id: Date.now(), text, error });
+    toastTimer.current = window.setTimeout(() => setToast(null), 2400);
+  }
 
   function finishBoot() {
     const elapsed = performance.now() - bootStarted.current;
@@ -133,7 +317,16 @@ export default function App() {
   useEffect(() => {
     const stored = savedAccent();
     if (stored) applyAccent(stored);
+    applyMotion(savedMotion());
+    applyDensity(savedDensity());
   }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     let alive = true;
@@ -176,16 +369,15 @@ export default function App() {
           setProfile(preferred);
         }
 
-        let stored = storedSessions;
-        let active = stored[0];
-        if (!active) {
-          active = await createSession('Новый разговор');
-          stored = [active];
-        }
-        if (!alive) return;
+        // Empty chats are not persisted: a session is created on the first message.
+        const active = storedSessions[0];
+        setSessions(storedSessions);
+        setSessionId(active?.id ?? null);
 
-        setSessions(stored);
-        setSessionId(active.id);
+        if (!active) {
+          setMessages([]);
+          return;
+        }
 
         const history = await getSessionMessages(active.id);
         if (!alive) return;
@@ -222,7 +414,7 @@ export default function App() {
       autoScrollRef.current = true;
       el.scrollTo({
         top: el.scrollHeight,
-        behavior: smooth ? 'smooth' : 'auto',
+        behavior: smooth && savedMotion() ? 'smooth' : 'auto',
       });
       window.setTimeout(() => {
         autoScrollRef.current = false;
@@ -543,17 +735,18 @@ export default function App() {
   }
 
   async function newSession() {
+    // Already on an empty chat: don't litter history with another one.
+    if (!busy && !messages.length && sessionId) {
+      setInput('');
+      taRef.current?.focus();
+      return;
+    }
+
     abortRef.current?.abort();
     setMessages([]);
     setElapsed(null);
     setInput('');
-    try {
-      const created = await createSession('Новый разговор');
-      setSessions((current) => [created, ...current]);
-      setSessionId(created.id);
-    } catch {
-      setSessionId(null);
-    }
+    setSessionId(null);
     stickRef.current = true;
     taRef.current?.focus();
   }
@@ -570,8 +763,12 @@ export default function App() {
       models: { default_profile: profile },
       ...extras,
     };
-    await saveSettings(next).catch(() => false);
+    const saved = await saveSettings(next).catch(() => false);
     setSettingsOpen(false);
+    showToast(
+      saved ? 'Настройки сохранены' : 'Не удалось сохранить настройки',
+      !saved,
+    );
   }
 
   function startVoice() {
@@ -704,19 +901,32 @@ export default function App() {
               Агент
             </button>
           </div>
-          <button className="ghost" onClick={() => setSettingsOpen(true)} title="Настройки">
-            ⚙
+          <button
+            className="ghost icon-ghost"
+            onClick={() => setSettingsOpen(true)}
+            title="Настройки"
+            aria-label="Настройки"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <path d="M4 7h9M18 7h2M4 17h2M11 17h9" />
+              <circle cx="15.5" cy="7" r="2.4" />
+              <circle cx="7.5" cy="17" r="2.4" />
+            </svg>
           </button>
         </header>
 
         <div className="messages" ref={scrollRef} onScroll={handleScroll}>
           {!messages.length ? (
             <div className="empty">
-              <svg viewBox="0 0 120 120" aria-hidden="true">
-                <circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" strokeWidth="1" />
-                <ellipse cx="60" cy="60" rx="9" ry="21" fill="currentColor" />
-                <circle cx="60" cy="60" r="3.5" fill="#0A0A0B" />
-              </svg>
+              <img className="empty-logo" src="/logo-mark.svg" alt="" />
               <h1>{personaName}</h1>
               <p>Прямо, коротко, по делу.</p>
               <div className="chips">
@@ -806,11 +1016,13 @@ export default function App() {
                               <pre>{message.reasoning}</pre>
                             </details>
                           )}
-                          <div className="msg-body">
-                            <Formatted text={message.content} />
-                            {message.streaming && <span className="caret" />}
-                          </div>
-                          {message.error && <div className="msg-error">{message.error}</div>}
+                          <Markdown
+                            text={message.content}
+                            streaming={message.streaming}
+                          />
+                          {message.error && (
+                            <div className="msg-error">{message.error}</div>
+                          )}
                         </>
                       )}
                     </div>
@@ -822,7 +1034,7 @@ export default function App() {
           )}
         </div>
 
-                <footer className="composer">
+        <footer className="composer">
           <div className="composer-panel">
             <textarea
               ref={taRef}
@@ -919,8 +1131,6 @@ export default function App() {
         </footer>
       </main>
 
-      
-
       {settingsOpen && (
         <SettingsDialog
           cwd={cwd}
@@ -943,6 +1153,13 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettingsForm}
         />
-      )}    </div>
+      )}
+
+      {toast && (
+        <div key={toast.id} className={`toast ${toast.error ? 'err' : ''}`}>
+          {toast.text}
+        </div>
+      )}
+    </div>
   );
 }

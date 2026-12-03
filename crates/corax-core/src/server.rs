@@ -57,6 +57,11 @@ pub async fn serve(config: Config) -> Result<()> {
         }
     };
     tracing::info!("history: {}", Store::default_path().display());
+    match store.prune_empty_sessions() {
+        Ok(0) => {}
+        Ok(removed) => tracing::info!("history: removed {removed} empty chats"),
+        Err(error) => tracing::warn!("history: prune failed ({error})"),
+    }
 
     let state = Arc::new(AppState {
         deepseek: OpenAiProvider::new(

@@ -13,6 +13,10 @@ export const ACCENTS: AccentOption[] = [
 ];
 
 export const ACCENT_KEY = 'corax.accent';
+export const MOTION_KEY = 'corax.motion';
+export const DENSITY_KEY = 'corax.density';
+
+export type Density = 'normal' | 'compact';
 
 function withAlpha(hex: string, alpha: number) {
   const value = hex.replace('#', '');
@@ -43,5 +47,45 @@ export function saveAccent(value: string) {
     localStorage.setItem(ACCENT_KEY, value);
   } catch {
     // storage can be unavailable; the accent still applies for this run
+  }
+}
+
+export function applyMotion(enabled: boolean) {
+  document.documentElement.dataset.motion = enabled ? 'on' : 'off';
+}
+
+export function savedMotion(): boolean {
+  try {
+    return localStorage.getItem(MOTION_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function saveMotion(enabled: boolean) {
+  try {
+    localStorage.setItem(MOTION_KEY, enabled ? 'on' : 'off');
+  } catch {
+    // ignore
+  }
+}
+
+export function applyDensity(value: Density) {
+  document.documentElement.dataset.density = value;
+}
+
+export function savedDensity(): Density {
+  try {
+    return localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+export function saveDensity(value: Density) {
+  try {
+    localStorage.setItem(DENSITY_KEY, value);
+  } catch {
+    // ignore
   }
 }

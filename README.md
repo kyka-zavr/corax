@@ -43,6 +43,7 @@ ComfyUI для медиа.
 
 | Файл | О чём |
 |---|---|
+| [ROADMAP.md](ROADMAP.md) | актуальный статус, этапы и порядок работ |
 | [docs/00-concept.md](docs/00-concept.md) | суть, четыре контракта, anti-goals |
 | [docs/01-bases.md](docs/01-bases.md) | сравнение SAP / AIRI / AILIS / OpenClaw / Agent Zero |
 | [docs/02-stack.md](docs/02-stack.md) | языки, топология процессов, что откуда берём |

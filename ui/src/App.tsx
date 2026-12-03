@@ -7,8 +7,10 @@ import {
   getModels,
   getPersonas,
   getSessionMessages,
+  getSettings,
   listSessions,
   runAgent,
+  saveSettings,
   streamChat,
   type PersonaCard,
   type Profile,
@@ -81,6 +83,9 @@ export default function App() {
   const [mode, setMode] = useState<'chat' | 'agent'>('chat');
   const [cwd, setCwd] = useState('C:\\C-Projects');
   const [allowWrites, setAllowWrites] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(false);
+  const [maxSteps, setMaxSteps] = useState(12);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -98,19 +103,31 @@ export default function App() {
 
     (async () => {
       try {
-        const [list, ok, registry, storedSessions] = await Promise.all([
+        const [list, ok, registry, storedSessions, saved] = await Promise.all([
           getModels(),
           checkHealth(),
           getPersonas().catch(() => ({ cards: [], modes: [] })),
           listSessions().catch(() => []),
+          getSettings().catch(() => null),
         ]);
         if (!alive) return;
 
         setProfiles(list);
         setOnline(ok);
         setPersonas(registry.cards);
-        if (list.length && !list.some((item) => item.id === profile)) {
+
+        if (saved) {
+          setCwd(saved.agent.cwd);
+          setAllowWrites(saved.agent.allow_writes);
+          setAutoApprove(saved.agent.auto_approve);
+          setMaxSteps(saved.agent.max_steps);
+        }
+
+        const preferred = saved?.models.default_profile ?? profile;
+        if (list.length && !list.some((item) => item.id === preferred)) {
           setProfile(list[0].id);
+        } else {
+          setProfile(preferred);
         }
 
         let stored = storedSessions;
@@ -325,7 +342,10 @@ export default function App() {
           task: content,
           sessionId: activeSession ?? undefined,
           cwd,
+          model: profile,
           allowWrites,
+          autoApprove,
+          maxSteps,
           signal: controller.signal,
         },
         (event) => {
@@ -479,6 +499,20 @@ export default function App() {
     taRef.current?.focus();
   }
 
+  async function saveSettingsForm() {
+    const next = {
+      agent: {
+        cwd,
+        allow_writes: allowWrites,
+        auto_approve: autoApprove,
+        max_steps: maxSteps,
+      },
+      models: { default_profile: profile },
+    };
+    await saveSettings(next).catch(() => false);
+    setSettingsOpen(false);
+  }
+
   const activeProfile = profiles.find((item) => item.id === profile);
   const isOperator = profile === 'corax/code' || profile === 'corax/code-deep';
   const personaName = isOperator ? 'Operator' : 'Lenore';
@@ -592,6 +626,9 @@ export default function App() {
               Агент
             </button>
           </div>
+          <button className="ghost" onClick={() => setSettingsOpen(true)} title="Настройки">
+            ⚙
+          </button>
           <button className="ghost" onClick={() => void newSession()}>
             Новый
           </button>
@@ -730,6 +767,11 @@ export default function App() {
                 изменения
               </label>
               {!allowWrites && <span className="agent-note">только чтение</span>}
+              {autoApprove && allowWrites && (
+                <span className="agent-note" style={{ color: 'var(--accent)' }}>
+                  полный доступ
+                </span>
+              )}
             </div>
           )}
           <div className="composer-inner">
@@ -802,6 +844,91 @@ export default function App() {
           <div>corax</div>
         </div>
       </aside>
+
+      {settingsOpen && (
+        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">Настройки</div>
+              <button className="ghost" onClick={() => setSettingsOpen(false)}>
+                ×
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="label">Агент</div>
+
+              <label className="setting">
+                <span>рабочая папка</span>
+                <input
+                  value={cwd}
+                  onChange={(event) => setCwd(event.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={allowWrites}
+                  onChange={(event) => setAllowWrites(event.target.checked)}
+                />
+                разрешить изменения
+              </label>
+
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={autoApprove}
+                  onChange={(event) => {
+                    setAutoApprove(event.target.checked);
+                    if (event.target.checked) setAllowWrites(true);
+                  }}
+                />
+                полный доступ — без подтверждений
+              </label>
+
+              <label className="setting">
+                <span>лимит шагов</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={maxSteps}
+                  onChange={(event) => setMaxSteps(Number(event.target.value) || 12)}
+                />
+              </label>
+
+              <div className="label">Профиль по умолчанию</div>
+              <select
+                className="select"
+                value={profile}
+                onChange={(event) => setProfile(event.target.value)}
+              >
+                {profiles.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.id.replace('corax/', '')}
+                  </option>
+                ))}
+              </select>
+
+              <p className="modal-note">
+                «Полный доступ» отключает approval-карточки: агент пишет и запускает команды
+                без вопросов. Включай осознанно.
+              </p>
+            </div>
+
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setSettingsOpen(false)}>
+                Отмена
+              </button>
+              <button className="btn primary" onClick={() => void saveSettingsForm()}>
+                Сохранить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

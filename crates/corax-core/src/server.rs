@@ -21,6 +21,7 @@ use crate::{
     personas::Registry,
     profiles,
     providers::{OpenAiProvider, StreamItem},
+    settings::Settings,
     store::Store,
 };
 
@@ -31,6 +32,7 @@ struct AppState {
     store: Store,
     gate: Arc<Gate>,
     current_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    settings: Mutex<Settings>,
 }
 
 pub async fn serve(config: Config) -> Result<()> {
@@ -65,6 +67,7 @@ pub async fn serve(config: Config) -> Result<()> {
         store,
         gate: Arc::new(Gate::new()),
         current_cancel: Mutex::new(None),
+        settings: Mutex::new(Settings::load()),
     });
 
     let app = Router::new()
@@ -80,6 +83,7 @@ pub async fn serve(config: Config) -> Result<()> {
         .route("/agent/run", post(agent_run))
         .route("/agent/approve/{id}", post(agent_approve))
         .route("/agent/cancel", post(agent_cancel))
+        .route("/settings", get(get_settings).put(put_settings))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -192,8 +196,9 @@ struct AgentRunRequest {
     session_id: Option<String>,
     cwd: Option<String>,
     model: Option<String>,
-    #[serde(default)]
-    allow_writes: bool,
+    allow_writes: Option<bool>,
+    auto_approve: Option<bool>,
+    max_steps: Option<usize>,
 }
 
 async fn agent_run(
@@ -205,13 +210,29 @@ async fn agent_run(
         return error(StatusCode::BAD_REQUEST, "task is required");
     }
 
-    let cwd = body.cwd.map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-    });
+    let settings = state.settings.lock().expect("settings mutex").clone();
 
-    let model = body
-        .model
-        .unwrap_or_else(|| "deepseek-flash".to_string());
+    let cwd = body
+        .cwd
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&settings.agent.cwd));
+
+    let requested_model = body.model.unwrap_or(settings.models.default_profile);
+    let allow_writes = body.allow_writes.unwrap_or(settings.agent.allow_writes);
+    let auto_approve = body.auto_approve.unwrap_or(settings.agent.auto_approve);
+    let max_steps = body
+        .max_steps
+        .unwrap_or(settings.agent.max_steps)
+        .clamp(1, 40);
+
+    let profile = profiles::resolve(&requested_model);
+    let (provider, upstream) = match profile {
+        Some(profile) if profile.provider == "local" => {
+            (state.local.clone(), profile.upstream.to_string())
+        }
+        Some(profile) => (state.deepseek.clone(), profile.upstream.to_string()),
+        None => (state.deepseek.clone(), "deepseek-flash".to_string()),
+    };
 
     if let Some(session_id) = &body.session_id {
         if let Err(err) =
@@ -240,35 +261,42 @@ async fn agent_run(
     *state.current_cancel.lock().expect("cancel mutex") = Some(cancel.clone());
 
     let mut agent = Agent::new(
-        state.deepseek.clone(),
-        model,
+        provider,
+        upstream,
         "Ты работаешь в репозитории. Используй инструменты, чтобы найти факты, не угадывай. \
          Изменения и команды требуют подтверждения пользователя. Отвечай коротко.",
         cwd,
     )
     .with_events(sink.clone())
-    .with_cancel(cancel);
+    .with_cancel(cancel)
+    .with_max_steps(max_steps);
 
-    if body.allow_writes {
-        let gate = state.gate.clone();
-        let sink_for_approver = sink.clone();
+    if allow_writes {
+        if auto_approve {
+            let approver: Approver =
+                Arc::new(|_tool, _args| Box::pin(async { true }));
+            agent = agent.with_approver(approver);
+        } else {
+            let gate = state.gate.clone();
+            let sink_for_approver = sink.clone();
 
-        let approver: Approver = Arc::new(move |tool, args| {
-            let gate = gate.clone();
-            let sink = sink_for_approver.clone();
+            let approver: Approver = Arc::new(move |tool, args| {
+                let gate = gate.clone();
+                let sink = sink_for_approver.clone();
 
-            Box::pin(async move {
-                let id = format!("apr_{:x}_{:x}", std::process::id(), nanos());
-                sink(AgentEvent::ApprovalRequired {
-                    id: id.clone(),
-                    tool,
-                    args,
-                });
-                gate.wait(id).await
-            })
-        });
+                Box::pin(async move {
+                    let id = format!("apr_{:x}_{:x}", std::process::id(), nanos());
+                    sink(AgentEvent::ApprovalRequired {
+                        id: id.clone(),
+                        tool,
+                        args,
+                    });
+                    gate.wait(id).await
+                })
+            });
 
-        agent = agent.with_approver(approver);
+            agent = agent.with_approver(approver);
+        }
     }
 
     let store = state.store.clone();
@@ -333,6 +361,23 @@ async fn agent_cancel(State(state): State<Arc<AppState>>) -> Response {
     state.gate.deny_all();
 
     Json(json!({ "ok": true })).into_response()
+}
+
+async fn get_settings(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let settings = state.settings.lock().expect("settings mutex").clone();
+    Json(serde_json::to_value(settings).unwrap_or_else(|_| json!({})))
+}
+
+async fn put_settings(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Settings>,
+) -> Response {
+    if let Err(err) = body.save() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+    }
+
+    *state.settings.lock().expect("settings mutex") = body.clone();
+    Json(json!({ "ok": true, "settings": body })).into_response()
 }
 
 fn nanos() -> u128 {

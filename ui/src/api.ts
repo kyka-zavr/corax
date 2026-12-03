@@ -27,6 +27,37 @@ export type PersonasResponse = {
   modes: PersonaMode[];
 };
 
+export type AgentSettings = {
+  cwd: string;
+  allow_writes: boolean;
+  auto_approve: boolean;
+  max_steps: number;
+};
+
+export type ModelSettings = {
+  default_profile: string;
+};
+
+export type Settings = {
+  agent: AgentSettings;
+  models: ModelSettings;
+};
+
+export async function getSettings(): Promise<Settings> {
+  const response = await fetch(`${BASE}/settings`);
+  if (!response.ok) throw new Error(`settings: ${response.status}`);
+  return (await response.json()) as Settings;
+}
+
+export async function saveSettings(settings: Settings): Promise<boolean> {
+  const response = await fetch(`${BASE}/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  return response.ok;
+}
+
 export type Session = {
   id: string;
   title: string;
@@ -87,7 +118,10 @@ export async function runAgent(
     task: string;
     sessionId?: string;
     cwd?: string;
+    model?: string;
     allowWrites: boolean;
+    autoApprove?: boolean;
+    maxSteps?: number;
     signal: AbortSignal;
   },
   onEvent: (event: AgentEvent) => void,
@@ -99,7 +133,10 @@ export async function runAgent(
       task: params.task,
       session_id: params.sessionId,
       cwd: params.cwd,
+      model: params.model,
       allow_writes: params.allowWrites,
+      auto_approve: params.autoApprove,
+      max_steps: params.maxSteps,
     }),
     signal: params.signal,
   });

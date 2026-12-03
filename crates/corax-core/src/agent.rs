@@ -149,6 +149,11 @@ impl Agent {
         self
     }
 
+    pub fn with_max_steps(mut self, max_steps: usize) -> Self {
+        self.max_steps = max_steps.max(1);
+        self
+    }
+
     fn cancelled(&self) -> bool {
         self.cancel
             .as_ref()

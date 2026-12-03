@@ -10,7 +10,14 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    match std::env::args().nth(1).as_deref().unwrap_or("serve") {
+    let command = std::env::args().nth(1).unwrap_or_else(|| "serve".to_string());
+
+    if matches!(command.as_str(), "-h" | "--help" | "help") {
+        print_usage();
+        return Ok(());
+    }
+
+    match command.as_str() {
         "serve" => corax_core::serve(Config::from_env()?).await,
         "models" => {
             println!("{}", serde_json::to_string_pretty(&profiles::models_json())?);
@@ -33,13 +40,8 @@ async fn main() -> Result<()> {
         }
         "agent" => {
             let mut args: Vec<String> = std::env::args().skip(2).collect();
-            let allow_writes = args
-                .first()
-                .map(|value| value == "--write")
-                .unwrap_or(false);
-            if allow_writes {
-                args.remove(0);
-            }
+            let allow_writes = args.iter().any(|value| value == "--write");
+            args.retain(|value| value != "--write");
 
             let task = args.join(" ");
             if task.trim().is_empty() {
@@ -66,9 +68,13 @@ async fn main() -> Result<()> {
                  Отвечай коротко: что нашёл, где именно (файл:строка), и что это значит."
             };
 
+            let model = profiles::resolve("corax/code")
+                .map(|profile| profile.upstream)
+                .unwrap_or("deepseek-flash");
+
             let mut agent = corax_core::agent::Agent::new(
                 provider,
-                "deepseek-flash",
+                model,
                 system,
                 std::env::current_dir()?,
             );
@@ -85,7 +91,7 @@ async fn main() -> Result<()> {
                                 );
                                 eprint!("Разрешить? [y/N] ");
                                 use std::io::Write;
-                                std::io::stdout().flush().ok();
+                                std::io::stderr().flush().ok();
 
                                 let mut line = String::new();
                                 std::io::stdin().read_line(&mut line).ok();
@@ -149,7 +155,20 @@ async fn main() -> Result<()> {
             Ok(())
         }
         other => anyhow::bail!(
-            "unknown command: {other} (serve | models | check | agent | sessions)"
+            "unknown command: {other} (serve | models | check | agent | sessions | --help)"
         ),
     }
+}
+
+fn print_usage() {
+    println!(
+        "corax — локальный шлюз и агент\n\n\
+         Usage:\n  \
+         corax serve                     поднять HTTP-шлюз (127.0.0.1:8787)\n  \
+         corax models                    список профилей\n  \
+         corax check                     диагностика конфига\n  \
+         corax agent [--write] <task>    агент в текущей папке\n  \
+         corax sessions [new|show <id>]  история\n\n\
+         Env: CORAX_BIND, DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, CORAX_LOCAL_BASE, RUST_LOG"
+    );
 }

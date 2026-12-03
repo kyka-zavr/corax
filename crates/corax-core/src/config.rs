@@ -29,7 +29,7 @@ impl Config {
             .unwrap_or_else(|_| "https://api.deepseek.com".to_string());
 
         let local_base = env::var("CORAX_LOCAL_BASE")
-            .unwrap_or_else(|_| "http://127.0.0.1:5800".to_string());
+            .unwrap_or_else(|_| "http://127.0.0.1:5800/v1".to_string());
 
         Ok(Self {
             bind,

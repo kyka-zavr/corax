@@ -20,8 +20,8 @@ Write-Host "Конфиг: $Cfg"
 Write-Host "Endpoint: http://127.0.0.1:5800/v1"
 
 if ($Background) {
-  Start-Process -FilePath $swap -ArgumentList '--config', $Cfg -WindowStyle Hidden
+  Start-Process -FilePath $swap -ArgumentList '--config', $Cfg, '-listen', '127.0.0.1:5800' -WindowStyle Hidden
   Write-Host "llama-swap запущен в фоне"
 } else {
-  & $swap --config $Cfg
+  & $swap --config $Cfg -listen 127.0.0.1:5800
 }

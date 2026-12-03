@@ -5,7 +5,7 @@
 
 healthCheckTimeout: 180
 logLevel: info
-startPort: 5800
+startPort: 5900
 
 models:
   "coder-14b-abl":

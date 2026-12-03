@@ -74,6 +74,102 @@ function Formatted({ text }: { text: string }) {
   );
 }
 
+type DropdownOption = {
+  value: string;
+  label: string;
+  note?: string;
+};
+
+function Dropdown({
+  value,
+  options,
+  onChange,
+  title,
+  className = '',
+  placement = 'bottom',
+}: {
+  value: string;
+  options: DropdownOption[];
+  onChange: (value: string) => void;
+  title?: string;
+  className?: string;
+  placement?: 'top' | 'bottom';
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointer = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const current = options.find((option) => option.value === value);
+
+  return (
+    <div className={`dropdown ${className}`} ref={ref}>
+      <button
+        type="button"
+        className={`dropdown-trigger ${open ? 'open' : ''}`}
+        onClick={() => setOpen((state) => !state)}
+        title={title}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className="dropdown-label">{current?.label ?? value}</span>
+        <svg
+          className="chevron"
+          viewBox="0 0 12 12"
+          width="10"
+          height="10"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+        >
+          <path d="M2 4.5 6 8.5 10 4.5" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          className={`dropdown-menu ${placement === 'top' ? 'top' : 'bottom'}`}
+          role="listbox"
+        >
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="option"
+              aria-selected={option.value === value}
+              className={`dropdown-item ${option.value === value ? 'on' : ''}`}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+            >
+              <span>{option.label}</span>
+              {option.note && <small>{option.note}</small>}
+              {option.value === value && <span className="dropdown-check">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
@@ -854,33 +950,34 @@ export default function App() {
                     event.target.value = '';
                   }}
                 />
-                <select
-                  className="access-select"
+                <Dropdown
+                  className="access-dropdown"
                   value={accessMode}
-                  onChange={(event) =>
-                    setAccessMode(event.target.value as 'ask' | 'auto' | 'full')
+                  onChange={(value) =>
+                    setAccessMode(value as 'ask' | 'auto' | 'full')
                   }
                   title="Доступ агента"
-                >
-                  <option value="ask">Спрашивать</option>
-                  <option value="auto">Подтверждать за меня</option>
-                  <option value="full">Полный доступ</option>
-                </select>
+                  placement="top"
+                  options={[
+                    { value: 'ask', label: 'Спрашивать', note: 'подтверждение' },
+                    { value: 'auto', label: 'Подтверждать за меня', note: 'кроме shell' },
+                    { value: 'full', label: 'Полный доступ', note: 'без вопросов' },
+                  ]}
+                />
               </div>
 
               <div className="tools-right">
-                <select
-                  className="model-select"
+                <Dropdown
+                  className="model-dropdown"
                   value={profile}
-                  onChange={(event) => setProfile(event.target.value)}
+                  onChange={setProfile}
                   title="Модель и качество"
-                >
-                  {profiles.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {modelLabel(item.id)}
-                    </option>
-                  ))}
-                </select>
+                  placement="top"
+                  options={profiles.map((item) => ({
+                    value: item.id,
+                    label: modelLabel(item.id),
+                  }))}
+                />
 
                 <button
                   className={`icon-btn ${voiceOn ? 'on' : ''}`}
@@ -963,17 +1060,16 @@ export default function App() {
               </label>
 
               <div className="label">Профиль по умолчанию</div>
-              <select
-                className="select"
+              <Dropdown
+                className="settings-dropdown"
                 value={profile}
-                onChange={(event) => setProfile(event.target.value)}
-              >
-                {profiles.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.id.replace('corax/', '')}
-                  </option>
-                ))}
-              </select>
+                onChange={setProfile}
+                placement="top"
+                options={profiles.map((item) => ({
+                  value: item.id,
+                  label: modelLabel(item.id),
+                }))}
+              />
 
               <p className="modal-note">
                 «Полный доступ» отключает approval-карточки: агент пишет и запускает команды

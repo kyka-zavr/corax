@@ -25,6 +25,16 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForTimeout(1600);
   await page.screenshot({ path: path.join(OUT, 'layout-expanded.png') });
 
+  await page.click('.access-dropdown .dropdown-trigger');
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(OUT, 'dropdown-access.png') });
+  await page.keyboard.press('Escape');
+
+  await page.click('.model-dropdown .dropdown-trigger');
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(OUT, 'dropdown-model.png') });
+  await page.keyboard.press('Escape');
+
   await page.click('.rail-btn');
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, 'layout-collapsed.png') });

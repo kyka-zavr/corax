@@ -4,6 +4,7 @@ import {
   cancelAgent,
   checkHealth,
   createSession,
+  getHealth,
   getModels,
   getPersonas,
   getSessionMessages,
@@ -16,6 +17,10 @@ import {
   type Profile,
   type Session,
 } from './api';
+import { Dropdown } from './Dropdown';
+import { modelLabel } from './labels';
+import { SettingsDialog } from './Settings';
+import { applyAccent, savedAccent } from './theme';
 
 type ToolState = {
   name: string;
@@ -74,102 +79,6 @@ function Formatted({ text }: { text: string }) {
   );
 }
 
-type DropdownOption = {
-  value: string;
-  label: string;
-  note?: string;
-};
-
-function Dropdown({
-  value,
-  options,
-  onChange,
-  title,
-  className = '',
-  placement = 'bottom',
-}: {
-  value: string;
-  options: DropdownOption[];
-  onChange: (value: string) => void;
-  title?: string;
-  className?: string;
-  placement?: 'top' | 'bottom';
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const onPointer = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const current = options.find((option) => option.value === value);
-
-  return (
-    <div className={`dropdown ${className}`} ref={ref}>
-      <button
-        type="button"
-        className={`dropdown-trigger ${open ? 'open' : ''}`}
-        onClick={() => setOpen((state) => !state)}
-        title={title}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        <span className="dropdown-label">{current?.label ?? value}</span>
-        <svg
-          className="chevron"
-          viewBox="0 0 12 12"
-          width="10"
-          height="10"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.4"
-        >
-          <path d="M2 4.5 6 8.5 10 4.5" />
-        </svg>
-      </button>
-
-      {open && (
-        <div
-          className={`dropdown-menu ${placement === 'top' ? 'top' : 'bottom'}`}
-          role="listbox"
-        >
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              className={`dropdown-item ${option.value === value ? 'on' : ''}`}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-            >
-              <span>{option.label}</span>
-              {option.note && <small>{option.note}</small>}
-              {option.value === value && <span className="dropdown-check">✓</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
@@ -193,6 +102,8 @@ export default function App() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
+  const [localBase, setLocalBase] = useState<string | undefined>();
+  const [version, setVersion] = useState<string | undefined>();
   const [elapsed, setElapsed] = useState<number | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -216,13 +127,18 @@ export default function App() {
   }
 
   useEffect(() => {
+    const stored = savedAccent();
+    if (stored) applyAccent(stored);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
 
     (async () => {
       try {
-        const [list, ok, registry, storedSessions, saved] = await Promise.all([
+        const [list, health, registry, storedSessions, saved] = await Promise.all([
           getModels(),
-          checkHealth(),
+          getHealth().catch(() => null),
           getPersonas().catch(() => ({ cards: [], modes: [] })),
           listSessions().catch(() => []),
           getSettings().catch(() => null),
@@ -230,7 +146,9 @@ export default function App() {
         if (!alive) return;
 
         setProfiles(list);
-        setOnline(ok);
+        setOnline(Boolean(health?.ok));
+        setLocalBase(health?.local_base);
+        setVersion(health?.version);
         setPersonas(registry.cards);
 
         if (saved) {
@@ -649,23 +567,6 @@ export default function App() {
     setSettingsOpen(false);
   }
 
-  function modelLabel(id: string) {
-    switch (id) {
-      case 'corax/fast':
-        return 'Fast · лёгкое';
-      case 'corax/chat':
-        return 'DeepSeek Flash · обычное';
-      case 'corax/code':
-        return 'DeepSeek Code · быстрое';
-      case 'corax/code-deep':
-        return 'DeepSeek Pro · высокое';
-      case 'corax/raw':
-        return 'Local 8B · без фильтров';
-      default:
-        return id.replace('corax/', '');
-    }
-  }
-
   function startVoice() {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -1014,80 +915,24 @@ export default function App() {
       
 
       {settingsOpen && (
-        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
-            <div className="modal-head">
-              <div className="modal-title">Настройки</div>
-              <button className="ghost" onClick={() => setSettingsOpen(false)}>
-                ×
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="label">Агент</div>
-
-              <label className="setting">
-                <span>рабочая папка</span>
-                <input
-                  value={cwd}
-                  onChange={(event) => setCwd(event.target.value)}
-                  spellCheck={false}
-                />
-              </label>
-
-              <div className="label">Доступ агента</div>
-              <select
-                className="select"
-                value={accessMode}
-                onChange={(event) =>
-                  setAccessMode(event.target.value as 'ask' | 'auto' | 'full')
-                }
-              >
-                <option value="ask">Спрашивать подтверждение</option>
-                <option value="auto">Подтверждать за меня</option>
-                <option value="full">Полный доступ</option>
-              </select>
-
-              <label className="setting">
-                <span>лимит шагов</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={40}
-                  value={maxSteps}
-                  onChange={(event) => setMaxSteps(Number(event.target.value) || 12)}
-                />
-              </label>
-
-              <div className="label">Профиль по умолчанию</div>
-              <Dropdown
-                className="settings-dropdown"
-                value={profile}
-                onChange={setProfile}
-                placement="top"
-                options={profiles.map((item) => ({
-                  value: item.id,
-                  label: modelLabel(item.id),
-                }))}
-              />
-
-              <p className="modal-note">
-                «Полный доступ» отключает approval-карточки: агент пишет и запускает команды
-                без вопросов. Включай осознанно.
-              </p>
-            </div>
-
-            <div className="modal-actions">
-              <button className="btn" onClick={() => setSettingsOpen(false)}>
-                Отмена
-              </button>
-              <button className="btn primary" onClick={() => void saveSettingsForm()}>
-                Сохранить
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+        <SettingsDialog
+          cwd={cwd}
+          setCwd={setCwd}
+          accessMode={accessMode}
+          setAccessMode={setAccessMode}
+          maxSteps={maxSteps}
+          setMaxSteps={setMaxSteps}
+          profile={profile}
+          setProfile={setProfile}
+          profiles={profiles}
+          personas={personas}
+          sessions={sessions.length}
+          online={Boolean(online)}
+          localBase={localBase}
+          version={version}
+          onClose={() => setSettingsOpen(false)}
+          onSave={saveSettingsForm}
+        />
+      )}    </div>
   );
 }

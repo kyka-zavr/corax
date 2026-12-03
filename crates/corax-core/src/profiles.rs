@@ -97,6 +97,9 @@ pub fn models_json() -> Value {
                 "object": "model",
                 "created": 0,
                 "owned_by": "corax",
+                "provider": profile.provider,
+                "upstream": profile.upstream,
+                "temperature": profile.temperature,
                 "context_length": profile.context,
                 "description": profile.description,
             })

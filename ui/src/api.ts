@@ -5,6 +5,15 @@ export type Profile = {
   description?: string;
   context_length?: number;
   owned_by?: string;
+  provider?: string;
+  upstream?: string;
+  temperature?: number;
+};
+
+export type HealthInfo = {
+  ok: boolean;
+  version?: string;
+  local_base?: string;
 };
 
 export type PersonaCard = {
@@ -221,10 +230,15 @@ export async function getModels(): Promise<Profile[]> {
   return (data.data ?? []) as Profile[];
 }
 
+export async function getHealth(): Promise<HealthInfo> {
+  const response = await fetch(`${BASE}/health`);
+  if (!response.ok) throw new Error(`health: ${response.status}`);
+  return (await response.json()) as HealthInfo;
+}
+
 export async function checkHealth(): Promise<boolean> {
   try {
-    const response = await fetch(`${BASE}/health`);
-    return response.ok;
+    return (await getHealth()).ok;
   } catch {
     return false;
   }

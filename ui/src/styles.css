@@ -836,9 +836,9 @@ body::after {
 /* ---------- composer ---------- */
 
 .composer {
-  padding: 10px 28px 16px;
-  border-top: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(10, 10, 11, 0.5), var(--bg) 60%);
+  padding: 10px 28px 18px;
+  border-top: 0;
+  background: transparent;
 }
 
 .composer-panel {
@@ -848,6 +848,7 @@ body::after {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--elev);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
   transition: border-color 0.15s;
 }
 

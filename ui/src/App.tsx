@@ -82,10 +82,15 @@ export default function App() {
   const [profile, setProfile] = useState('corax/chat');
   const [mode, setMode] = useState<'chat' | 'agent'>('chat');
   const [cwd, setCwd] = useState('C:\\C-Projects');
-  const [allowWrites, setAllowWrites] = useState(false);
-  const [autoApprove, setAutoApprove] = useState(false);
+  const [accessMode, setAccessMode] = useState<'ask' | 'auto' | 'full'>('ask');
   const [maxSteps, setMaxSteps] = useState(12);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+
+  const allowWrites = true;
+  const autoApprove = accessMode !== 'ask';
+  const fullAccess = accessMode === 'full';
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -97,6 +102,8 @@ export default function App() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const stickRef = useRef(true);
   const pendingToolsRef = useRef<string[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const voiceRef = useRef<any>(null);
 
   useEffect(() => {
     let alive = true;
@@ -118,9 +125,14 @@ export default function App() {
 
         if (saved) {
           setCwd(saved.agent.cwd);
-          setAllowWrites(saved.agent.allow_writes);
-          setAutoApprove(saved.agent.auto_approve);
           setMaxSteps(saved.agent.max_steps);
+          setAccessMode(
+            saved.agent.full_access
+              ? 'full'
+              : saved.agent.auto_approve
+                ? 'auto'
+                : 'ask',
+          );
         }
 
         const preferred = saved?.models.default_profile ?? profile;
@@ -345,6 +357,7 @@ export default function App() {
           model: profile,
           allowWrites,
           autoApprove,
+          fullAccess,
           maxSteps,
           signal: controller.signal,
         },
@@ -503,8 +516,9 @@ export default function App() {
     const next = {
       agent: {
         cwd,
-        allow_writes: allowWrites,
+        allow_writes: true,
         auto_approve: autoApprove,
+        full_access: fullAccess,
         max_steps: maxSteps,
       },
       models: { default_profile: profile },
@@ -513,104 +527,127 @@ export default function App() {
     setSettingsOpen(false);
   }
 
+  function modelLabel(id: string) {
+    switch (id) {
+      case 'corax/fast':
+        return 'Fast · лёгкое';
+      case 'corax/chat':
+        return 'DeepSeek Flash · обычное';
+      case 'corax/code':
+        return 'DeepSeek Code · быстрое';
+      case 'corax/code-deep':
+        return 'DeepSeek Pro · высокое';
+      case 'corax/raw':
+        return 'Local 8B · без фильтров';
+      default:
+        return id.replace('corax/', '');
+    }
+  }
+
+  function startVoice() {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: '',
+          error: 'голосовой ввод в этом окне недоступен',
+        },
+      ]);
+      return;
+    }
+
+    if (voiceRef.current) {
+      voiceRef.current.stop();
+      voiceRef.current = null;
+      setVoiceOn(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ru-RU';
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event: any) => {
+      let text = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        if (event.results[i].isFinal) text += event.results[i][0].transcript;
+      }
+      setInput((value) => `${value}${value ? ' ' : ''}${text}`);
+    };
+    recognition.onend = () => {
+      voiceRef.current = null;
+      setVoiceOn(false);
+    };
+    recognition.onerror = () => {
+      voiceRef.current = null;
+      setVoiceOn(false);
+    };
+    recognition.start();
+    voiceRef.current = recognition;
+    setVoiceOn(true);
+  }
+
+  function attachFile(file?: File) {
+    if (!file) return;
+    setInput((value) => `${value}${value ? ' ' : ''}📎 ${file.name}`);
+  }
+
   const activeProfile = profiles.find((item) => item.id === profile);
   const isOperator = profile === 'corax/code' || profile === 'corax/code-deep';
   const personaName = isOperator ? 'Operator' : 'Lenore';
 
   return (
-    <div className="app">
-      <aside className="rail">
-        <div className="brand">
+    <div className={`app ${railCollapsed ? 'rail-collapsed' : ''}`}>
+            <aside className={`rail ${railCollapsed ? 'collapsed' : ''}`}>
+        <div className="rail-head">
           <img className="brand-logo" src="/logo-mark.svg" alt="" />
-          <div className="brand-text">
-            <div className="mark">CORAX</div>
-            <div className="name">Lenore</div>
-            <div className="sub">v0.1 · local first</div>
-          </div>
-        </div>
-
-        <button className="new" onClick={() => void newSession()}>
-          <span>+</span> Новый разговор
-        </button>
-
-        <div className="block">
-          <div className="label">История</div>
-          <div className="models">
-            {sessions.slice(0, 6).map((session) => (
-              <button
-                key={session.id}
-                className={`model ${session.id === sessionId ? 'on' : ''}`}
-                onClick={() => void openSession(session.id)}
-                title={session.title}
-              >
-                <span className="model-dot" />
-                <span className="model-id">{session.title}</span>
-              </button>
-            ))}
-            {!sessions.length && <div className="muted tiny">пока пусто</div>}
-          </div>
-        </div>
-
-        <div className="block">
-          <div className="label">Профиль</div>
-          <select
-            className="select"
-            value={profile}
-            onChange={(event) => setProfile(event.target.value)}
-          >
-            {(profiles.length ? profiles : [{ id: 'corax/chat' } as Profile]).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.id.replace('corax/', '')}
-              </option>
-            ))}
-          </select>
-          {activeProfile?.description && (
-            <p className="desc">{activeProfile.description}</p>
+          {!railCollapsed && (
+            <div className="brand-text">
+              <div className="mark">CORAX</div>
+              <div className="name">Lenore</div>
+            </div>
           )}
         </div>
 
-        <div className="block">
-          <div className="label">Персонажи</div>
-          <div className="models">
-            {(personas.length ? personas : FALLBACK_PERSONAS).map((card) => {
-              const active = (isOperator ? 'operator' : 'lenore') === card.id;
-              return (
+        <button className="new" onClick={() => void newSession()} title="Новый разговор">
+          <span>+</span>
+          {!railCollapsed && <span>Новый разговор</span>}
+        </button>
+
+        {!railCollapsed && (
+          <div className="block grow-list">
+            <div className="label">История</div>
+            <div className="models">
+              {sessions.slice(0, 12).map((session) => (
                 <button
-                  key={card.id}
-                  className={`model ${active ? 'on' : ''}`}
-                  onClick={() =>
-                    setProfile(card.id === 'operator' ? 'corax/code' : 'corax/chat')
-                  }
-                  title={card.description}
+                  key={session.id}
+                  className={`model ${session.id === sessionId ? 'on' : ''}`}
+                  onClick={() => void openSession(session.id)}
+                  title={session.title}
                 >
                   <span className="model-dot" />
-                  <span className="model-id">{card.name}</span>
+                  <span className="model-id">{session.title}</span>
                 </button>
-              );
-            })}
+              ))}
+              {!sessions.length && <div className="muted tiny">пока пусто</div>}
+            </div>
           </div>
-        </div>
-
-        <div className="block grow-list">
-          <div className="label">Модели</div>
-          <div className="models">
-            {profiles.map((item) => (
-              <button
-                key={item.id}
-                className={`model ${item.id === profile ? 'on' : ''}`}
-                onClick={() => setProfile(item.id)}
-              >
-                <span className="model-dot" />
-                <span className="model-id">{item.id.replace('corax/', '')}</span>
-              </button>
-            ))}
-            {!profiles.length && <div className="muted tiny">шлюз не отвечает</div>}
-          </div>
-        </div>
+        )}
       </aside>
 
       <main className="chat">
         <header className="chat-head">
+          <button
+            className="ghost rail-btn"
+            onClick={() => setRailCollapsed((value) => !value)}
+            title={railCollapsed ? 'Показать историю' : 'Скрыть историю'}
+          >
+            {railCollapsed ? '»' : '«'}
+          </button>
           <div className="chat-title">{personaName}</div>
           <div className="status">
             <span className={`dot ${online ? 'on' : online === false ? 'off' : ''}`} />
@@ -628,9 +665,6 @@ export default function App() {
           </div>
           <button className="ghost" onClick={() => setSettingsOpen(true)} title="Настройки">
             ⚙
-          </button>
-          <button className="ghost" onClick={() => void newSession()}>
-            Новый
           </button>
         </header>
 
@@ -747,38 +781,12 @@ export default function App() {
           )}
         </div>
 
-        <footer className="composer">
-          {mode === 'agent' && (
-            <div className="agent-bar">
-              <label className="agent-field">
-                <span>папка</span>
-                <input
-                  value={cwd}
-                  onChange={(event) => setCwd(event.target.value)}
-                  spellCheck={false}
-                />
-              </label>
-              <label className="agent-check">
-                <input
-                  type="checkbox"
-                  checked={allowWrites}
-                  onChange={(event) => setAllowWrites(event.target.checked)}
-                />
-                изменения
-              </label>
-              {!allowWrites && <span className="agent-note">только чтение</span>}
-              {autoApprove && allowWrites && (
-                <span className="agent-note" style={{ color: 'var(--accent)' }}>
-                  полный доступ
-                </span>
-              )}
-            </div>
-          )}
-          <div className="composer-inner">
+                <footer className="composer">
+          <div className="composer-panel">
             <textarea
               ref={taRef}
               value={input}
-              placeholder={mode === 'agent' ? 'Задача для агента…' : 'Скажи что-нибудь…'}
+              placeholder={mode === 'agent' ? 'Задача для агента…' : 'Напиши сообщение…'}
               rows={1}
               onChange={(event) => {
                 setInput(event.target.value);
@@ -791,20 +799,77 @@ export default function App() {
                 }
               }}
             />
-            <div className="composer-bar">
-              <div className="hint">Enter — отправить · Shift+Enter — новая строка</div>
-              <div className="actions">
-                {busy && (
-                  <button className="btn danger" onClick={stop}>
-                    Стоп
-                  </button>
-                )}
+            <div className="composer-tools">
+              <div className="tools-left">
                 <button
-                  className="btn primary"
-                  disabled={!input.trim() || busy}
-                  onClick={() => void send()}
+                  className="icon-btn"
+                  title="Добавить файл"
+                  onClick={() => fileRef.current?.click()}
                 >
-                  Отправить
+                  +
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  hidden
+                  onChange={(event) => {
+                    attachFile(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                <select
+                  className="access-select"
+                  value={accessMode}
+                  onChange={(event) =>
+                    setAccessMode(event.target.value as 'ask' | 'auto' | 'full')
+                  }
+                  title="Доступ агента"
+                >
+                  <option value="ask">Спрашивать</option>
+                  <option value="auto">Подтверждать за меня</option>
+                  <option value="full">Полный доступ</option>
+                </select>
+              </div>
+
+              <div className="tools-right">
+                <select
+                  className="model-select"
+                  value={profile}
+                  onChange={(event) => setProfile(event.target.value)}
+                  title="Модель и качество"
+                >
+                  {profiles.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {modelLabel(item.id)}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  className={`icon-btn ${voiceOn ? 'on' : ''}`}
+                  title="Голосовой ввод"
+                  onClick={startVoice}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  >
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                </button>
+
+                <button
+                  className="send-btn"
+                  disabled={!input.trim() && !busy}
+                  onClick={() => (busy ? stop() : void send())}
+                  title={busy ? 'Остановить' : 'Отправить'}
+                >
+                  {busy ? '■' : '↑'}
                 </button>
               </div>
             </div>
@@ -812,38 +877,7 @@ export default function App() {
         </footer>
       </main>
 
-      <aside className="side">
-        <div className="block">
-          <div className="label">Сессия</div>
-          <div className="kv">
-            <span>модель</span>
-            <b>{profile.replace('corax/', '')}</b>
-          </div>
-          <div className="kv">
-            <span>сообщений</span>
-            <b>{messages.length}</b>
-          </div>
-          <div className="kv">
-            <span>последний ответ</span>
-            <b>{elapsed === null ? '—' : `${elapsed} мс`}</b>
-          </div>
-          <div className="kv">
-            <span>контекст</span>
-            <b>{activeProfile?.context_length ? `${Math.round(activeProfile.context_length / 1000)}k` : '—'}</b>
-          </div>
-        </div>
-
-        <div className="block">
-          <div className="label">Клавиши</div>
-          <div className="kv"><span>отправить</span><b>Enter</b></div>
-          <div className="kv"><span>новая строка</span><b>Shift+Enter</b></div>
-          <div className="kv"><span>остановить</span><b>Стоп</b></div>
-        </div>
-
-        <div className="rail-foot">
-          <div>corax</div>
-        </div>
-      </aside>
+      
 
       {settingsOpen && (
         <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
@@ -867,26 +901,18 @@ export default function App() {
                 />
               </label>
 
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={allowWrites}
-                  onChange={(event) => setAllowWrites(event.target.checked)}
-                />
-                разрешить изменения
-              </label>
-
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={autoApprove}
-                  onChange={(event) => {
-                    setAutoApprove(event.target.checked);
-                    if (event.target.checked) setAllowWrites(true);
-                  }}
-                />
-                полный доступ — без подтверждений
-              </label>
+              <div className="label">Доступ агента</div>
+              <select
+                className="select"
+                value={accessMode}
+                onChange={(event) =>
+                  setAccessMode(event.target.value as 'ask' | 'auto' | 'full')
+                }
+              >
+                <option value="ask">Спрашивать подтверждение</option>
+                <option value="auto">Подтверждать за меня</option>
+                <option value="full">Полный доступ</option>
+              </select>
 
               <label className="setting">
                 <span>лимит шагов</span>

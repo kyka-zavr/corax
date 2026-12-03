@@ -31,6 +31,7 @@ export type AgentSettings = {
   cwd: string;
   allow_writes: boolean;
   auto_approve: boolean;
+  full_access: boolean;
   max_steps: number;
 };
 
@@ -121,6 +122,7 @@ export async function runAgent(
     model?: string;
     allowWrites: boolean;
     autoApprove?: boolean;
+    fullAccess?: boolean;
     maxSteps?: number;
     signal: AbortSignal;
   },
@@ -136,6 +138,7 @@ export async function runAgent(
       model: params.model,
       allow_writes: params.allowWrites,
       auto_approve: params.autoApprove,
+      full_access: params.fullAccess,
       max_steps: params.maxSteps,
     }),
     signal: params.signal,

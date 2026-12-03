@@ -19,6 +19,8 @@ pub struct AgentSettings {
     pub allow_writes: bool,
     #[serde(default)]
     pub auto_approve: bool,
+    #[serde(default)]
+    pub full_access: bool,
     #[serde(default = "default_steps")]
     pub max_steps: usize,
 }
@@ -47,6 +49,7 @@ impl Default for AgentSettings {
             cwd: default_cwd(),
             allow_writes: false,
             auto_approve: false,
+            full_access: false,
             max_steps: default_steps(),
         }
     }

@@ -198,6 +198,7 @@ struct AgentRunRequest {
     model: Option<String>,
     allow_writes: Option<bool>,
     auto_approve: Option<bool>,
+    full_access: Option<bool>,
     max_steps: Option<usize>,
 }
 
@@ -220,6 +221,7 @@ async fn agent_run(
     let requested_model = body.model.unwrap_or(settings.models.default_profile);
     let allow_writes = body.allow_writes.unwrap_or(settings.agent.allow_writes);
     let auto_approve = body.auto_approve.unwrap_or(settings.agent.auto_approve);
+    let full_access = body.full_access.unwrap_or(settings.agent.full_access);
     let max_steps = body
         .max_steps
         .unwrap_or(settings.agent.max_steps)
@@ -273,8 +275,28 @@ async fn agent_run(
 
     if allow_writes {
         if auto_approve {
-            let approver: Approver =
-                Arc::new(|_tool, _args| Box::pin(async { true }));
+            let gate = state.gate.clone();
+            let sink_for_approver = sink.clone();
+
+            let approver: Approver = Arc::new(move |tool, args| {
+                if full_access || tool != "shell_run" {
+                    return Box::pin(async { true });
+                }
+
+                let gate = gate.clone();
+                let sink = sink_for_approver.clone();
+
+                Box::pin(async move {
+                    let id = format!("apr_{:x}_{:x}", std::process::id(), nanos());
+                    sink(AgentEvent::ApprovalRequired {
+                        id: id.clone(),
+                        tool,
+                        args,
+                    });
+                    gate.wait(id).await
+                })
+            });
+
             agent = agent.with_approver(approver);
         } else {
             let gate = state.gate.clone();

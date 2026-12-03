@@ -87,6 +87,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [voiceOn, setVoiceOn] = useState(false);
+  const [booting, setBooting] = useState(true);
+  const [splashOut, setSplashOut] = useState(false);
 
   const allowWrites = true;
   const autoApprove = accessMode !== 'ask';
@@ -104,6 +106,18 @@ export default function App() {
   const pendingToolsRef = useRef<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const voiceRef = useRef<any>(null);
+  const bootStarted = useRef(performance.now());
+  const autoScrollRef = useRef(false);
+  const lastCountRef = useRef(0);
+
+  function finishBoot() {
+    const elapsed = performance.now() - bootStarted.current;
+    const wait = Math.max(0, 850 - elapsed);
+    window.setTimeout(() => {
+      setSplashOut(true);
+      window.setTimeout(() => setBooting(false), 420);
+    }, wait);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -167,7 +181,7 @@ export default function App() {
       } catch {
         if (alive) setOnline(false);
       }
-    })();
+    })().finally(() => finishBoot());
 
     taRef.current?.focus();
     return () => {
@@ -180,8 +194,19 @@ export default function App() {
     const el = scrollRef.current;
     if (!el) return;
 
+    const smooth = messages.length !== lastCountRef.current;
+    lastCountRef.current = messages.length;
+
     const scroll = () => {
-      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      if (!stickRef.current) return;
+      autoScrollRef.current = true;
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+      window.setTimeout(() => {
+        autoScrollRef.current = false;
+      }, smooth ? 480 : 40);
     };
 
     scroll();
@@ -201,6 +226,7 @@ export default function App() {
   }, []);
 
   function handleScroll() {
+    if (autoScrollRef.current) return;
     const el = scrollRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -602,6 +628,17 @@ export default function App() {
 
   return (
     <div className={`app ${railCollapsed ? 'rail-collapsed' : ''}`}>
+      {booting && (
+        <div className={`splash ${splashOut ? 'out' : ''}`}>
+          <img className="splash-logo" src="/logo-mark.svg" alt="" />
+          <div className="splash-title">Lenore</div>
+          <div className="splash-sub">CORAX</div>
+          <div className="splash-line">
+            <span />
+          </div>
+        </div>
+      )}
+
             <aside className={`rail ${railCollapsed ? 'collapsed' : ''}`}>
         <div className="rail-head">
           <img className="brand-logo" src="/logo-mark.svg" alt="" />

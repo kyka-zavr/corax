@@ -17,9 +17,12 @@ fs.mkdirSync(OUT, { recursive: true });
   });
   page.on('pageerror', (error) => console.log('pageerror:', error.message));
 
-  await page.goto('http://localhost:5180', { waitUntil: 'networkidle' });
+  await page.goto('http://localhost:5180', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('textarea');
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(OUT, 'splash.png') });
+
+  await page.waitForTimeout(1600);
   await page.screenshot({ path: path.join(OUT, 'layout-expanded.png') });
 
   await page.click('.rail-btn');

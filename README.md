@@ -25,6 +25,8 @@ ComfyUI для медиа.
 
 ## Как это выглядит
 
+![Запуск](docs/assets/ui-splash.png)
+
 ![Нативное окно](docs/assets/native-window.png)
 
 ![История после перезагрузки](docs/assets/ui-restored.png)

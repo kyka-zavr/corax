@@ -79,16 +79,21 @@ ComfyUI для медиа.
 # 4. Скиллы (идемпотентно, sparse checkout + junction'ы)
 .\scripts\install-skills.ps1
 
-# 5. Шлюз Corax (:8787) — ключ расшифровывается в память процесса
+# 5. Окно Corax (Tauri) — ярлык Corax на рабочем столе или:
+.\Corax.cmd
+# dev-режим с логами:
+.\scripts\dev-desktop.ps1
+
+# 6. Шлюз Corax (:8787) — ключ расшифровывается в память процесса
 .\scripts\dev.ps1
 
-# 6. Агент-исследователь (только чтение: fs_read / fs_list / fs_grep)
+# 7. Агент-исследователь (только чтение: fs_read / fs_list / fs_grep)
 cargo run -p corax-cli -- agent "Найди, где создаётся axum Router"
 
-# 7. Агент с изменениями (каждый шаг подтверждается в терминале)
+# 8. Агент с изменениями (каждый шаг подтверждается в терминале)
 cargo run -p corax-cli -- agent --write "Создай note.txt с текстом hello"
 
-# 8. Сессии
+# 9. Сессии
 cargo run -p corax-cli -- sessions
 cargo run -p corax-cli -- sessions new "Эксперимент"
 ```

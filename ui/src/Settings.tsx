@@ -575,7 +575,8 @@ export function SettingsDialog({
                   <code className="code-line">.\scripts\start-models.ps1</code>
                   <p className="section-note">
                     Скрипт поднимает llama-swap и модели из папки{' '}
-                    <code>models\</code>.
+                    <code>models\</code>. При первом запросе к локальному
+                    профилю приложение запускает стек само и ждёт готовности.
                   </p>
                 </div>
 

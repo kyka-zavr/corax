@@ -74,6 +74,7 @@ ComfyUI для медиа.
 .\scripts\models.ps1 pull all
 
 # 3. Локальный модельный шлюз (OpenAI-совместимый, :5800)
+#    Необязательно: при первом запросе к corax/raw приложение поднимет его само.
 .\scripts\start-models.ps1
 
 # 4. Скиллы (идемпотентно, sparse checkout + junction'ы)

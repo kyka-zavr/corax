@@ -30,6 +30,7 @@ struct AppState {
     deepseek_ready: bool,
     local: OpenAiProvider,
     local_base: String,
+    local_start: tokio::sync::Mutex<()>,
     personas: Registry,
     store: Store,
     gate: Arc<Gate>,
@@ -72,6 +73,7 @@ pub async fn serve(config: Config) -> Result<()> {
         deepseek_ready: config.deepseek_key.is_some(),
         local: OpenAiProvider::new("local", config.local_base.clone(), None),
         local_base: config.local_base.clone(),
+        local_start: tokio::sync::Mutex::new(()),
         personas,
         store,
         gate: Arc::new(Gate::new()),
@@ -239,6 +241,14 @@ async fn agent_run(
         .clamp(1, 40);
 
     let profile = profiles::resolve(&requested_model);
+    if profile.is_some_and(|profile| profile.provider == "local") {
+        if let Err(message) =
+            crate::local::ensure_running(&state.local_base, &state.local_start).await
+        {
+            return error(StatusCode::SERVICE_UNAVAILABLE, message);
+        }
+    }
+
     let (provider, upstream) = match profile {
         Some(profile) if profile.provider == "local" => {
             (state.local.clone(), profile.upstream.to_string())
@@ -429,7 +439,8 @@ fn title_from(text: &str) -> String {
         .collect()
 }
 
-async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {    let requested = body
+async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let requested = body
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or("corax/chat")
@@ -438,6 +449,14 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
     let Some(profile) = profiles::resolve(&requested) else {
         return error(StatusCode::BAD_REQUEST, format!("unknown model: {requested}"));
     };
+
+    if profile.provider == "local" {
+        if let Err(message) =
+            crate::local::ensure_running(&state.local_base, &state.local_start).await
+        {
+            return error(StatusCode::SERVICE_UNAVAILABLE, message);
+        }
+    }
 
     let wants_stream = body
         .get("stream")
